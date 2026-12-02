@@ -1,0 +1,17 @@
+{
+  "name": "Menelik Slides",
+  "short_name": "Slides",
+  "description": "Présentations professionnelles et interactives générées par IA, export PowerPoint.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#F4F3F0",
+  "theme_color": "#7A1F3D",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
