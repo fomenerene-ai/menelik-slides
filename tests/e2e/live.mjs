@@ -20,18 +20,19 @@ try {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const host = await ctx.newPage();
   await host.goto(URL_);
-  await host.getByRole('button', { name: 'Partir d’une page blanche' }).click();
-  await host.getByRole('button', { name: '+ Slide' }).click();
+  await host.getByRole('button', { name: /Page blanche/ }).click();
+  await host.locator('.stage-tools .tool.main').click();
   await host.getByRole('dialog').getByRole('button', { name: 'Quiz live', exact: true }).click();
-  await host.getByRole('button', { name: '▶ Présenter' }).click();
+  await host.getByRole('button', { name: /Présenter/ }).click();
+  await host.waitForTimeout(1500);
   await host.mouse.move(500, 400);
-  await host.getByRole('button', { name: '📡 Live' }).click();
-  await host.locator('.sl-qr img').waitFor({ timeout: 20000 });
-  const src = await host.locator('.sl-qr img').getAttribute('src');
+  await host.getByRole('button', { name: /Direct/ }).click();
+  await host.locator('.pv-frame.cur .bk-qr img').waitFor({ timeout: 20000 });
+  const src = await host.locator('.pv-frame.cur .bk-qr img').getAttribute('src');
   assert.ok(src?.startsWith('data:image/png'));
   // Récupère l'URL de participation depuis l'état de l'app
   const joinUrl = await host.evaluate(() => {
-    const img = document.querySelector('.sl-qr img');
+    const img = document.querySelector('.pv-frame.cur .bk-qr img');
     return img?.getAttribute('data-url') ?? null;
   });
   assert.ok(joinUrl, 'URL de participation absente');
@@ -41,7 +42,7 @@ try {
   await guest.goto(joinUrl);
   await guest.getByText('Votre question ?').waitFor({ timeout: 20000 });
   await guest.getByRole('button', { name: /Réponse B/ }).click();
-  await host.locator('.sl-qr strong', { hasText: '1 réponse' }).waitFor({ timeout: 10000 });
+  await host.locator('.pv-frame.cur .bk-qr strong', { hasText: '1 réponse' }).waitFor({ timeout: 10000 });
   await host.mouse.move(520, 410);
   await host.getByRole('button', { name: 'Révéler' }).click();
   await guest.getByText('Raté').waitFor({ timeout: 10000 });

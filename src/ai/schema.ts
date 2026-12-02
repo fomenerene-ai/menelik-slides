@@ -1,120 +1,205 @@
 import { z } from 'zod';
-import { CHART_TYPES, LAYOUTS, TRANSITIONS, uid, type Slide } from '../core/model';
+import { CHART_TYPES, block, newFrame, uid, type Block, type Frame } from '../core/model';
+import { sanitize } from '../core/rich';
+import { ICON_NAMES } from '../ui/icons';
+import type { Arrangement } from '../core/arrange';
 
-// Schéma plat pour les sorties structurées : chaque champ existe toujours, à null quand inutile.
-// Pas de contraintes numériques (min, max) : non garanties par les sorties structurées.
+// Schéma des sorties structurées. Champs toujours présents (null quand inutiles),
+// pas de contraintes numériques (non garanties) : les bornes sont appliquées à la conversion.
 
-const Column = z.object({ heading: z.string(), bullets: z.array(z.string()) });
+const Icon = z.enum(ICON_NAMES as [string, ...string[]]);
 
-export const AiSlideSchema = z.object({
-  layout: z.enum(LAYOUTS),
-  title: z.string(),
-  subtitle: z.string().nullable(),
-  bullets: z.array(z.string()).nullable(),
-  left: Column.nullable(),
-  right: Column.nullable(),
-  quote: z.object({ text: z.string(), author: z.string() }).nullable(),
-  stats: z.array(z.object({ value: z.string(), label: z.string() })).nullable(),
-  chart: z
-    .object({
-      type: z.enum(CHART_TYPES),
-      labels: z.array(z.string()),
-      series: z.array(z.object({ name: z.string(), values: z.array(z.number()) })),
-      unit: z.string().nullable(),
-    })
-    .nullable(),
-  timeline: z.array(z.object({ date: z.string(), label: z.string() })).nullable(),
-  quiz: z
-    .object({
-      question: z.string(),
-      options: z.array(z.string()),
-      answer: z.number().int(),
-      explanation: z.string().nullable(),
-    })
-    .nullable(),
-  poll: z.object({ question: z.string(), options: z.array(z.string()) }).nullable(),
-  imageCaption: z.string().nullable(),
+const AiBlock = z.union([
+  z.object({ type: z.literal('heading'), text: z.string(), level: z.enum(['1', '2', '3']), kicker: z.string().nullable() }),
+  z.object({ type: z.literal('text'), text: z.string(), size: z.enum(['sm', 'md', 'lg']) }),
+  z.object({ type: z.literal('bullets'), items: z.array(z.string()), style: z.enum(['dot', 'check', 'arrow', 'number']) }),
+  z.object({ type: z.literal('cards'), variant: z.enum(['cards', 'icons', 'numbered', 'compare', 'minimal']), items: z.array(z.object({ icon: Icon, title: z.string(), text: z.string() })) }),
+  z.object({ type: z.literal('stats'), variant: z.enum(['big', 'ring', 'bar']), items: z.array(z.object({ value: z.string(), label: z.string() })) }),
+  z.object({
+    type: z.literal('chart'),
+    chartType: z.enum(CHART_TYPES),
+    labels: z.array(z.string()),
+    series: z.array(z.object({ name: z.string(), values: z.array(z.number()) })),
+    unit: z.string().nullable(),
+  }),
+  z.object({ type: z.literal('timeline'), variant: z.enum(['horizontal', 'vertical']), items: z.array(z.object({ date: z.string(), label: z.string(), text: z.string().nullable() })) }),
+  z.object({ type: z.literal('diagram'), kind: z.enum(['process', 'cycle', 'pyramid', 'funnel', 'matrix', 'venn']), items: z.array(z.object({ label: z.string(), text: z.string().nullable() })) }),
+  z.object({ type: z.literal('quote'), text: z.string(), author: z.string(), role: z.string().nullable() }),
+  z.object({ type: z.literal('callout'), text: z.string(), tone: z.enum(['info', 'key', 'success', 'warning']) }),
+  z.object({ type: z.literal('table'), rows: z.array(z.array(z.string())) }),
+  z.object({ type: z.literal('quiz'), question: z.string(), options: z.array(z.string()), answer: z.number().int(), explanation: z.string().nullable() }),
+  z.object({ type: z.literal('poll'), question: z.string(), options: z.array(z.string()) }),
+  z.object({ type: z.literal('image'), idea: z.string() }),
+]);
+export type AiBlock = z.infer<typeof AiBlock>;
+
+export const AiFrameSchema = z.object({
+  layout: z.enum(['stack', 'center', 'split', 'cover']),
+  shape: z.enum(['rect', 'circle']),
+  tone: z.enum(['default', 'soft', 'hero']),
+  valign: z.enum(['top', 'center']),
+  blocks: z.array(AiBlock),
+  /** Description de l'image idéale (split, cover), sinon null. */
+  imageIdea: z.string().nullable(),
   notes: z.string(),
-  transition: z.enum(TRANSITIONS),
   build: z.boolean(),
 });
-export type AiSlide = z.infer<typeof AiSlideSchema>;
+export type AiFrame = z.infer<typeof AiFrameSchema>;
 
 export const AiDeckSchema = z.object({
   title: z.string(),
-  slides: z.array(AiSlideSchema),
+  arrangement: z.enum(['row', 'zigzag', 'grid', 'spiral', 'topics']),
+  frames: z.array(AiFrameSchema),
 });
 export type AiDeck = z.infer<typeof AiDeckSchema>;
 
-export const AiOneSlideSchema = z.object({ slide: AiSlideSchema });
+export const AiOneFrameSchema = z.object({ frame: AiFrameSchema });
 
-/** Convertit une slide IA en slide de l'app, en corrigeant les incohérences courantes. */
-export function toSlide(a: AiSlide, keepId?: string): Slide {
-  const s: Slide = {
-    id: keepId ?? uid(),
-    layout: a.layout,
-    title: a.title,
-    transition: a.transition,
-    build: a.build,
-    notes: a.notes,
-  };
-  if (a.subtitle) s.subtitle = a.subtitle;
-  if (a.bullets?.length) s.bullets = a.bullets;
-  if (a.left) s.left = a.left;
-  if (a.right) s.right = a.right;
-  if (a.quote) s.quote = a.quote;
-  if (a.stats?.length) s.stats = a.stats.slice(0, 4);
-  if (a.chart && a.chart.labels.length) {
-    const n = a.chart.labels.length;
-    s.chart = {
-      type: a.chart.type,
-      labels: a.chart.labels,
-      series: a.chart.series
-        .filter((x) => x.values.length)
-        .map((x) => ({ name: x.name, values: Array.from({ length: n }, (_, i) => x.values[i] ?? 0) })),
-      ...(a.chart.unit ? { unit: a.chart.unit } : {}),
-    };
-    if (s.chart.type === 'pie') s.chart.series = s.chart.series.slice(0, 1);
+const clip = <T,>(a: T[], n: number) => a.slice(0, n);
+const rich = (s: string) => sanitize(s);
+const icon = (s: string) => ((ICON_NAMES as string[]).includes(s) ? s : 'Sparkles');
+
+/** Bloc IA vers bloc de l'app (null si inutilisable). */
+export function toBlock(a: AiBlock): Block | null {
+  switch (a.type) {
+    case 'heading':
+      return block('heading', { text: rich(a.text), level: Number(a.level) as 1 | 2 | 3, ...(a.kicker ? { kicker: a.kicker } : {}) });
+    case 'text':
+      return a.text.trim() ? block('text', { text: rich(a.text), size: a.size }) : null;
+    case 'bullets':
+      return a.items.length ? block('bullets', { items: clip(a.items, 7).map(rich), style: a.style }) : null;
+    case 'cards':
+      return a.items.length ? block('cards', { variant: a.variant, items: clip(a.items, 6).map((i) => ({ icon: icon(i.icon), title: i.title, text: rich(i.text) })) }) : null;
+    case 'stats':
+      return a.items.length ? block('stats', { variant: a.variant, items: clip(a.items, 4) }) : null;
+    case 'chart': {
+      const n = a.labels.length;
+      if (!n || !a.series.length) return null;
+      const pie = a.chartType === 'pie' || a.chartType === 'donut';
+      const series = clip(a.series, pie ? 1 : 4).map((s) => ({ name: s.name, values: Array.from({ length: n }, (_, i) => s.values[i] ?? 0) }));
+      return block('chart', { chart: { type: a.chartType, labels: clip(a.labels, 12), series, ...(a.unit ? { unit: a.unit } : {}) } });
+    }
+    case 'timeline':
+      return a.items.length ? block('timeline', { variant: a.variant, items: clip(a.items, 6).map((i) => ({ date: i.date, label: i.label, ...(i.text ? { text: i.text } : {}) })) }) : null;
+    case 'diagram': {
+      const max = a.kind === 'matrix' ? 4 : a.kind === 'venn' ? 3 : 6;
+      return a.items.length >= 2 ? block('diagram', { kind: a.kind, items: clip(a.items, max).map((i) => ({ label: i.label, ...(i.text ? { text: i.text } : {}) })) }) : null;
+    }
+    case 'quote':
+      return block('quote', { text: a.text, author: a.author, ...(a.role ? { role: a.role } : {}) });
+    case 'callout':
+      return block('callout', { text: rich(a.text), tone: a.tone });
+    case 'table': {
+      const rows = clip(a.rows.filter((r) => r.length), 8);
+      const cols = Math.min(6, Math.max(0, ...rows.map((r) => r.length)));
+      return rows.length && cols ? block('table', { header: true, rows: rows.map((r) => Array.from({ length: cols }, (_, i) => r[i] ?? '')) }) : null;
+    }
+    case 'quiz': {
+      const options = clip(a.options, 6);
+      if (options.length < 2) return null;
+      const answer = Math.min(Math.max(0, a.answer), options.length - 1);
+      return block('quiz', { quiz: { question: a.question, options, answer, ...(a.explanation ? { explanation: a.explanation } : {}) } });
+    }
+    case 'poll':
+      return a.options.length >= 2 ? block('poll', { poll: { question: a.question, options: clip(a.options, 6) } }) : null;
+    case 'image':
+      // Emplacement d'image : la légende décrit l'image idéale (à remplacer).
+      return block('image', { src: '', fit: 'cover', caption: a.idea, alt: a.idea });
   }
-  if (a.timeline?.length) s.timeline = a.timeline.slice(0, 6);
-  if (a.quiz && a.quiz.options.length >= 2) {
-    const answer = Math.min(Math.max(0, a.quiz.answer), a.quiz.options.length - 1);
-    s.quiz = { question: a.quiz.question, options: a.quiz.options.slice(0, 6), answer };
-    if (a.quiz.explanation) s.quiz.explanation = a.quiz.explanation;
-  }
-  if (a.poll && a.poll.options.length >= 2) s.poll = { question: a.poll.question, options: a.poll.options.slice(0, 6) };
-  if (a.imageCaption) s.imageCaption = a.imageCaption;
-  // Une mise en page sans son contenu devient une slide à puces lisible.
-  const missing =
-    (s.layout === 'chart' && !s.chart) ||
-    (s.layout === 'quiz' && !s.quiz) ||
-    (s.layout === 'poll' && !s.poll) ||
-    (s.layout === 'stats' && !s.stats) ||
-    (s.layout === 'timeline' && !s.timeline) ||
-    (s.layout === 'quote' && !s.quote) ||
-    (s.layout === 'twoColumns' && !(s.left && s.right));
-  if (missing) s.layout = 'bullets';
-  return s;
 }
 
-/** Slide de l'app vers le format IA (pour la réécriture d'une slide). */
-export function fromSlide(s: Slide): AiSlide {
-  return {
-    layout: s.layout,
-    title: s.title,
-    subtitle: s.subtitle ?? null,
-    bullets: s.bullets ?? null,
-    left: s.left ?? null,
-    right: s.right ?? null,
-    quote: s.quote ?? null,
-    stats: s.stats ?? null,
-    chart: s.chart ? { ...s.chart, unit: s.chart.unit ?? null } : null,
-    timeline: s.timeline ?? null,
-    quiz: s.quiz ? { ...s.quiz, explanation: s.quiz.explanation ?? null } : null,
-    poll: s.poll ?? null,
-    imageCaption: s.imageCaption ?? null,
-    notes: s.notes ?? '',
-    transition: s.transition,
-    build: s.build,
+/** Frame IA vers frame de l'app (identifiant conservé pour une réécriture). */
+export function toFrame(a: AiFrame, keep?: Frame): Frame {
+  const blocks = a.blocks.map(toBlock).filter((b): b is Block => !!b);
+  const base = keep ? { ...keep } : newFrame();
+  const f: Frame = {
+    ...base,
+    id: keep?.id ?? uid(),
+    layout: a.shape === 'circle' && (a.layout === 'split' || a.layout === 'cover') ? 'center' : a.layout,
+    shape: keep?.shape === 'invisible' ? 'invisible' : a.shape,
+    tone: a.tone,
+    valign: a.valign,
+    blocks: blocks.length ? blocks : [block('heading', { text: 'Sans titre', level: 2 })],
+    notes: a.notes,
+    build: a.build,
   };
+  if (a.imageIdea && (f.layout === 'split' || f.layout === 'cover') && !f.media) f.notes = `${f.notes}\n\nImage suggérée : ${a.imageIdea}`.trim();
+  if (keep) {
+    f.elements = keep.elements;
+    if (keep.media) f.media = keep.media;
+    // Les liens de navigation ajoutés à la main sont conservés.
+    const links = keep.blocks.filter((b) => b.type === 'buttons');
+    // Les images déjà choisies sont réattribuées dans l'ordre.
+    const srcs = keep.blocks.flatMap((b) => (b.type === 'image' && b.src ? [b.src] : []));
+    f.blocks = f.blocks.map((b) => (b.type === 'image' && !b.src && srcs.length ? { ...b, src: srcs.shift() ?? '' } : b));
+    f.blocks = [...f.blocks, ...links];
+  }
+  return f;
+}
+
+/** Frame de l'app vers le format IA (réécriture). */
+export function fromFrame(f: Frame): AiFrame {
+  const blocks: AiBlock[] = [];
+  for (const b of f.blocks) {
+    switch (b.type) {
+      case 'heading':
+        blocks.push({ type: 'heading', text: b.text, level: String(b.level) as '1' | '2' | '3', kicker: b.kicker ?? null });
+        break;
+      case 'text':
+        blocks.push({ type: 'text', text: b.text, size: b.size });
+        break;
+      case 'bullets':
+        blocks.push({ type: 'bullets', items: b.items, style: b.style });
+        break;
+      case 'cards':
+        blocks.push({ type: 'cards', variant: b.variant, items: b.items.map((i) => ({ icon: icon(i.icon ?? 'Sparkles'), title: i.title, text: i.text })) });
+        break;
+      case 'stats':
+        blocks.push({ type: 'stats', variant: b.variant, items: b.items });
+        break;
+      case 'chart':
+        blocks.push({ type: 'chart', chartType: b.chart.type, labels: b.chart.labels, series: b.chart.series, unit: b.chart.unit ?? null });
+        break;
+      case 'timeline':
+        blocks.push({ type: 'timeline', variant: b.variant, items: b.items.map((i) => ({ ...i, text: i.text ?? null })) });
+        break;
+      case 'diagram':
+        blocks.push({ type: 'diagram', kind: b.kind, items: b.items.map((i) => ({ ...i, text: i.text ?? null })) });
+        break;
+      case 'quote':
+        blocks.push({ type: 'quote', text: b.text, author: b.author, role: b.role ?? null });
+        break;
+      case 'callout':
+        blocks.push({ type: 'callout', text: b.text, tone: b.tone });
+        break;
+      case 'table':
+        blocks.push({ type: 'table', rows: b.rows });
+        break;
+      case 'quiz':
+        blocks.push({ type: 'quiz', question: b.quiz.question, options: b.quiz.options, answer: b.quiz.answer, explanation: b.quiz.explanation ?? null });
+        break;
+      case 'poll':
+        blocks.push({ type: 'poll', question: b.poll.question, options: b.poll.options });
+        break;
+      case 'image':
+        blocks.push({ type: 'image', idea: b.caption ?? b.alt ?? 'image' });
+        break;
+      default:
+        break;
+    }
+  }
+  return {
+    layout: f.layout,
+    shape: f.shape === 'circle' ? 'circle' : 'rect',
+    tone: f.tone,
+    valign: f.valign,
+    blocks,
+    imageIdea: null,
+    notes: f.notes,
+    build: f.build,
+  };
+}
+
+export function toArrangement(a: AiDeck['arrangement']): Arrangement {
+  return a;
 }

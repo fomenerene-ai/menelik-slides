@@ -2,10 +2,10 @@ import { useState } from 'react';
 import Anthropic from '@anthropic-ai/sdk';
 import { useStore } from '../../core/store';
 import { MODELS } from '../../core/settings';
-import { blankSlide, type Brand } from '../../core/model';
-import { brandTheme, DEFAULT_BRAND, FONT_CHOICES } from '../../core/themes';
+import { brandTheme, DEFAULT_BRAND, FONT_CHOICES, type Brand } from '../../core/themes';
+import { FRAME_PRESETS } from '../../core/templates';
 import { imageFileToDataUrl } from '../../ui/media';
-import { ScaledSlide } from '../../ui/SlideView';
+import { ScaledFrame } from '../../ui/FrameView';
 import { pickFile } from '../../ui/hooks';
 import { listDecks, saveDeck } from '../../core/db';
 import { download } from '../../export/pptx';
@@ -55,12 +55,12 @@ export function SettingsPage() {
     }
   };
 
-  const preview = { ...blankSlide('bullets'), title: 'Aperçu de ma charte', build: false };
+  const [preview] = useState(() => (FRAME_PRESETS.find((p) => p.id === 'cards') ?? FRAME_PRESETS[0])!.make());
 
   return (
     <>
       <header className="top">
-        <button className="btn ghost" onClick={() => go({ name: 'home' })}>← Retour</button>
+        <button className="btn ghost" onClick={() => go({ name: 'home' })}>Retour</button>
         <h1 className="grow">Réglages</h1>
       </header>
       <main className="page" style={{ maxWidth: 820, display: 'grid', gap: 20 }}>
@@ -134,8 +134,8 @@ export function SettingsPage() {
               </div>
               <p className="muted small">Polices Arial, Georgia, Calibri, Garamond et Trebuchet : affichées si installées sur l’appareil. Dans PowerPoint, la police doit exister sur l’ordinateur qui ouvre le fichier.</p>
             </div>
-            <div style={{ width: 300, aspectRatio: '16/9' }}>
-              <ScaledSlide slide={preview} theme={brandTheme(brand)} index={1} total={10} logo={brand.logo} footer={settings.footer} thumb />
+            <div style={{ width: 300 }}>
+              <ScaledFrame width={300} frame={preview} theme={brandTheme(brand)} page={2} logo={brand.logo} footer={settings.footer} thumb />
             </div>
           </div>
           <label className="field" style={{ marginTop: 10 }}>

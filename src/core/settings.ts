@@ -1,5 +1,4 @@
-import type { Brand } from './model';
-import { DEFAULT_BRAND } from './themes';
+import { DEFAULT_BRAND, type Brand } from './themes';
 
 export interface Settings {
   apiKey: string;
@@ -8,6 +7,9 @@ export interface Settings {
   brand: Brand;
   /** Nom affiché par défaut en pied de page. */
   footer: string;
+  /** Clés optionnelles (Lot 3). */
+  unsplashKey?: string;
+  openaiKey?: string;
 }
 
 export const MODELS = [

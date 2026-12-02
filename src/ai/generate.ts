@@ -1,8 +1,9 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
-import type { Slide } from '../core/model';
+import { newDeck, type Deck, type Frame } from '../core/model';
+import { arrange } from '../core/arrange';
 import type { Settings } from '../core/settings';
-import { AiDeckSchema, AiOneSlideSchema, fromSlide, toSlide } from './schema';
+import { AiDeckSchema, AiOneFrameSchema, fromFrame, toFrame } from './schema';
 
 export interface Brief {
   topic: string;
@@ -15,35 +16,34 @@ export interface Brief {
   language: 'fr' | 'en';
   tone: 'formel' | 'pédagogique' | 'persuasif' | 'inspirant';
   interactive: boolean;
+  /** Style de parcours souhaité (null : laisser l'IA choisir). */
+  style: 'auto' | 'linear' | 'prezi';
 }
 
-const SYSTEM = `Tu es un concepteur de présentations de niveau cabinet de conseil et jury universitaire.
-Tu produis des présentations claires, structurées et mémorables.
+const SYSTEM = `Tu es un directeur artistique et un concepteur de présentations de très haut niveau (cabinet de conseil, keynote, jury universitaire).
+Tu produis des présentations splendides, claires et mémorables, composées de « frames » posées sur une toile infinie (comme Prezi) et remplies de blocs intelligents (comme Gamma).
 
-Principes :
-- Une idée par slide. Titres affirmatifs qui énoncent le message (« Les coûts baissent de 18 % en deux ans »), pas des étiquettes (« Coûts »).
-- Puces courtes : 3 à 5 par slide, 12 mots maximum chacune, pas de phrases complètes inutiles.
-- Varie les mises en page. N'enchaîne pas plus de deux slides à puces.
-- Structure : slide « title », puis « agenda », puis des sections (« section ») qui découpent le propos, puis « closing ».
-- Les détails, chiffres sources et transitions orales vont dans « notes » (notes de l'orateur, 2 à 5 phrases, toujours remplies).
-- N'invente jamais de chiffres présentés comme réels. Si les notes fournies n'en donnent pas, utilise des ordres de grandeur clairement présentés comme illustratifs dans les notes, ou préfère une autre mise en page.
-- transition : « fade » par défaut, « zoom » pour les slides section, « slide » pour une séquence d'étapes. build = true pour les slides à puces où le dévoilement progressif aide l'orateur.
+Principes éditoriaux :
+- Une idée par frame. Titres affirmatifs qui énoncent le message (« Les coûts baissent de 18 % en deux ans »), pas des étiquettes (« Coûts »).
+- Peu de texte : puces de 12 mots maximum, 3 à 5 par liste. Les détails, sources et transitions orales vont dans « notes » (2 à 5 phrases, toujours remplies).
+- Varie fortement la forme : cartes avec icônes, chiffres clés, frises, diagrammes (processus, cycle, pyramide, entonnoir, matrice, Venn), graphiques, citations, encadrés, tableaux. Jamais plus de deux frames à puces d'affilée.
+- N'invente jamais de chiffres présentés comme réels. Sans données fournies, préfère cartes, diagrammes ou frises ; un ordre de grandeur illustratif doit être signalé dans les notes.
+- Mise en valeur : dans les textes, tu peux entourer 1 à 3 mots clés de <b>…</b> ou <mark>…</mark> (couleur d'accent). Aucune autre balise.
 
-Mises en page et champs à remplir (les autres champs restent à null) :
-- title : title, subtitle
-- section : title, subtitle (courte accroche)
-- agenda : title, bullets (les parties)
-- bullets : title, bullets
-- twoColumns : title, left, right (comparaison, avant/après, forces/faiblesses)
-- image : title, imageCaption (description de l'image idéale à insérer), bullets facultatives (2 maximum)
-- quote : title (peut être vide), quote
-- stats : title, stats (2 à 4 chiffres clés, value court comme « 42 % »)
-- chart : title, chart (bar pour comparer, line pour une évolution, pie pour une répartition avec une seule série). Données cohérentes, labels courts.
-- timeline : title, timeline (3 à 6 étapes)
-- quiz : title, quiz (question, 3 ou 4 options, answer = index de la bonne réponse, explanation)
-- poll : title, poll (question d'opinion, 2 à 5 options)
-- video : title, subtitle (ce que montre la vidéo)
-- closing : title (message final), subtitle (appel à l'action ou « Questions ? »)`;
+Structure d'une frame :
+- blocks : 1 à 4 blocs, en commençant presque toujours par un « heading » (level 2 ; level 1 pour titre de présentation, sections et conclusion ; kicker = sur-titre court optionnel, ex. « Partie 2 »).
+- layout : stack (colonne, par défaut), center (frame d'impact : grand chiffre, citation, question), split (texte + image à côté, renseigne imageIdea), cover (image plein cadre, une phrase forte, renseigne imageIdea).
+- tone : hero pour le titre, les sections et la conclusion ; soft pour une citation ou un encadré ; default sinon.
+- shape : circle seulement pour une frame de section quand arrangement = topics (bulle ronde qui contient le thème) ; rect sinon.
+- valign : center par défaut, top pour les frames denses.
+- build = true quand le dévoilement progressif aide l'orateur (listes, étapes, cartes).
+- Bloc image : « idea » décrit précisément l'image idéale à insérer (sujet, cadrage, ambiance).
+
+Parcours (arrangement) :
+- topics : présentation structurée en 3 à 5 parties ; la première frame est le titre, chaque partie commence par une frame de section (tone hero, heading level 1) suivie de ses frames ; la caméra zoome dans chaque thème. Idéal pour soutenances, cours, rapports.
+- zigzag ou spiral : narration dynamique (pitch, keynote). row : simple et linéaire. grid : catalogue, portfolio.
+
+Ordre : frame de titre (tone hero, layout center), puis plan si plus de 8 frames, puis le développement, puis une conclusion (tone hero) avec un appel à l'action ou « Questions ? ».`;
 
 function client(settings: Settings): Anthropic {
   if (!settings.apiKey) throw new AiError('Ajoute ta clé API Anthropic dans les Réglages.');
@@ -72,39 +72,28 @@ function briefText(b: Brief): string {
     b.audience && `Public : ${b.audience}`,
     b.goal && `Objectif : ${b.goal}`,
     `Ton : ${b.tone}`,
-    `Langue des slides : ${b.language === 'fr' ? 'français' : 'anglais'}`,
-    `Nombre de slides visé : ${b.slideCount}`,
-    b.interactive
-      ? 'Interactivité : intègre 1 ou 2 slides « quiz » ou « poll » bien placées pour faire participer le public en direct.'
-      : 'Interactivité : aucune slide quiz ni poll.',
+    `Langue des textes : ${b.language === 'fr' ? 'français' : 'anglais'}`,
+    `Nombre de frames visé : ${b.slideCount}`,
+    b.style === 'prezi' ? 'Parcours : arrangement « topics » (zoom dans les thèmes).' : b.style === 'linear' ? 'Parcours : arrangement « row » ou « zigzag ».' : 'Parcours : choisis l’arrangement le plus adapté.',
+    b.interactive ? 'Interactivité : intègre 1 ou 2 frames avec un bloc quiz ou poll, bien placées, pour faire participer le public en direct.' : 'Interactivité : aucun quiz ni sondage.',
     b.material && `\nMatière fournie par l’orateur (à exploiter en priorité, ne pas contredire) :\n<matiere>\n${b.material}\n</matiere>`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-export interface GenerateResult {
-  title: string;
-  slides: Slide[];
-}
-
 /**
- * Génère une présentation complète. onProgress reçoit le nombre de caractères reçus
- * (la sortie est un JSON unique, on affiche une progression approximative).
+ * Génère une présentation complète (frames, blocs, parcours).
+ * onProgress reçoit le nombre de caractères reçus (progression approximative).
  */
-export async function generateDeck(
-  settings: Settings,
-  brief: Brief,
-  onProgress: (chars: number) => void,
-  signal?: AbortSignal,
-): Promise<GenerateResult> {
+export async function generateDeck(settings: Settings, brief: Brief, themeId: string, onProgress: (chars: number) => void, signal?: AbortSignal): Promise<Deck> {
   try {
     const stream = client(settings).beta.messages.stream(
       {
-        model: settings.model,
-        max_tokens: 64000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
+        model: settings.model,
+        max_tokens: 64000,
         output_config: { effort: settings.effort, format: betaZodOutputFormat(AiDeckSchema) },
         system: SYSTEM,
         messages: [{ role: 'user', content: briefText(brief) }],
@@ -118,36 +107,32 @@ export async function generateDeck(
     });
     const msg = await stream.finalMessage();
     if (msg.stop_reason === 'refusal') throw new AiError('Le modèle a refusé ce sujet. Reformule la demande.');
-    if (msg.stop_reason === 'max_tokens') throw new AiError('Réponse trop longue. Demande moins de slides.');
+    if (msg.stop_reason === 'max_tokens') throw new AiError('Réponse trop longue. Demande moins de frames.');
     const out = msg.parsed_output;
-    if (!out || out.slides.length === 0) throw new AiError('Réponse illisible. Relance la génération.');
-    return { title: out.title, slides: out.slides.map((s) => toSlide(s)) };
+    if (!out || out.frames.length === 0) throw new AiError('Réponse illisible. Relance la génération.');
+    const frames = out.frames.map((f) => toFrame(f));
+    const deck = newDeck(out.title, themeId, frames);
+    return arrange(deck, out.arrangement);
   } catch (e) {
     throw explain(e);
   }
 }
 
-/** Réécrit une slide selon une consigne (« plus concis », « en graphique »…). */
-export async function rewriteSlide(
-  settings: Settings,
-  deckTitle: string,
-  slide: Slide,
-  instruction: string,
-  signal?: AbortSignal,
-): Promise<Slide> {
+/** Réécrit une frame selon une consigne (« plus concis », « en diagramme »…). */
+export async function rewriteFrame(settings: Settings, deckTitle: string, frame: Frame, instruction: string, signal?: AbortSignal): Promise<Frame> {
   try {
     const stream = client(settings).beta.messages.stream(
       {
-        model: settings.model,
-        max_tokens: 16000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
-        output_config: { effort: 'low', format: betaZodOutputFormat(AiOneSlideSchema) },
+        model: settings.model,
+        max_tokens: 16000,
+        output_config: { effort: 'low', format: betaZodOutputFormat(AiOneFrameSchema) },
         system: SYSTEM,
         messages: [
           {
             role: 'user',
-            content: `Présentation : « ${deckTitle} ».\nVoici une slide au format JSON :\n${JSON.stringify(fromSlide(slide))}\n\nConsigne : ${instruction}\nRenvoie la slide modifiée. Tu peux changer de mise en page si la consigne le demande.`,
+            content: `Présentation : « ${deckTitle} ».\nVoici une frame au format JSON :\n${JSON.stringify(fromFrame(frame))}\n\nConsigne : ${instruction}\nRenvoie la frame modifiée. Tu peux changer de blocs et de mise en page si la consigne le demande.`,
           },
         ],
       },
@@ -155,21 +140,20 @@ export async function rewriteSlide(
     );
     const msg = await stream.finalMessage();
     if (msg.stop_reason === 'refusal') throw new AiError('Le modèle a refusé cette consigne.');
+    if (msg.stop_reason === 'max_tokens') throw new AiError('Réponse trop longue. Simplifie la consigne.');
     const out = msg.parsed_output;
     if (!out) throw new AiError('Réponse illisible. Réessaie.');
-    const next = toSlide(out.slide, slide.id);
-    // Conserve les médias et liens ajoutés à la main.
-    return { ...next, image: slide.image, video: slide.video, links: slide.links };
+    return toFrame(out.frame, frame);
   } catch (e) {
     throw explain(e);
   }
 }
 
 export const QUICK_ACTIONS = [
-  'Rends cette slide plus concise et plus percutante.',
-  'Transforme le contenu en graphique ou en chiffres clés si c’est pertinent.',
-  'Rédige des notes d’orateur détaillées (30 à 60 secondes de discours).',
-  'Transforme cette slide en quiz pour le public.',
-  'Améliore le titre pour qu’il énonce le message principal.',
-  'Traduis cette slide en anglais.',
+  { label: 'Plus percutant', text: 'Rends cette frame plus concise et plus percutante, avec un titre qui énonce le message.' },
+  { label: 'Plus visuel', text: 'Transforme le contenu en blocs visuels (cartes avec icônes, diagramme, frise ou chiffres clés) selon ce qui convient le mieux.' },
+  { label: 'En diagramme', text: 'Transforme le contenu principal en diagramme (processus, cycle, pyramide, entonnoir ou matrice).' },
+  { label: 'Enrichir', text: 'Enrichis la frame : exemple concret, encadré « à retenir » et notes d’orateur détaillées (30 à 60 secondes).' },
+  { label: 'En quiz', text: 'Transforme cette frame en quiz pour le public, avec explication.' },
+  { label: 'En anglais', text: 'Traduis cette frame en anglais.' },
 ];

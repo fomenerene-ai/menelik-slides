@@ -1,35 +1,25 @@
 import { z } from 'zod';
-import { LAYOUTS, TRANSITIONS, CHART_TYPES, uid, type Deck } from './model';
+import { uid, type Deck } from './model';
+import { isV2, upgrade } from './migrate';
 
-// Validation souple des fichiers importés : champs inconnus ignorés, champs requis vérifiés.
-const SlideIn = z
+export const FILE_FORMAT = 'menelik-slides/2';
+
+const V1 = z.object({ title: z.string(), slides: z.array(z.object({ layout: z.string() }).passthrough()).min(1) }).passthrough();
+const V2 = z
   .object({
-    id: z.string().optional(),
-    layout: z.enum(LAYOUTS),
-    title: z.string().default(''),
-    transition: z.enum(TRANSITIONS).default('fade'),
-    build: z.boolean().default(false),
-    chart: z
-      .object({ type: z.enum(CHART_TYPES), labels: z.array(z.string()), series: z.array(z.object({ name: z.string(), values: z.array(z.number()) })) })
-      .passthrough()
-      .optional(),
+    version: z.literal(2),
+    title: z.string(),
+    themeId: z.string(),
+    frames: z.array(z.object({ id: z.string(), blocks: z.array(z.object({ id: z.string(), type: z.string() }).passthrough()) }).passthrough()).min(1),
+    path: z.array(z.string()),
   })
   .passthrough();
-
-const DeckIn = z.object({
-  title: z.string(),
-  themeId: z.enum(['corporate', 'academic', 'dark', 'brand']).default('corporate'),
-  footer: z.string().optional(),
-  slides: z.array(SlideIn).min(1),
-});
-
-export const FILE_FORMAT = 'menelik-slides/1';
 
 export function deckToJson(deck: Deck): string {
   return JSON.stringify({ format: FILE_FORMAT, deck }, null, 2);
 }
 
-/** Lit un fichier exporté ; renvoie un nouveau deck (nouvel identifiant) ou lève une erreur lisible. */
+/** Lit un fichier exporté (V1 ou V2) ; renvoie un nouveau deck ou lève une erreur lisible. */
 export function deckFromJson(text: string): Deck {
   let raw: unknown;
   try {
@@ -38,11 +28,10 @@ export function deckFromJson(text: string): Deck {
     throw new Error('Fichier illisible : ce n’est pas du JSON.');
   }
   const body = (raw as { deck?: unknown })?.deck ?? raw;
-  const parsed = DeckIn.safeParse(body);
-  if (!parsed.success) throw new Error('Ce fichier n’est pas une présentation Menelik Slides valide.');
-  const d = parsed.data;
-  // Les identifiants de slides sont conservés pour garder les liens internes.
-  const slides = d.slides.map((s) => ({ ...s, id: s.id ?? uid() })) as Deck['slides'];
+  const ok = isV2(body) ? V2.safeParse(body).success : V1.safeParse(body).success;
+  if (!ok) throw new Error('Ce fichier n’est pas une présentation Menelik Slides valide.');
+  const d = upgrade(body);
   const now = Date.now();
-  return { id: uid(), title: d.title, themeId: d.themeId, ...(d.footer ? { footer: d.footer } : {}), slides, createdAt: now, updatedAt: now };
+  // Identifiants de frames conservés pour garder les liens et le parcours.
+  return { ...d, id: uid(), canvas: d.canvas ?? { elements: [] }, createdAt: now, updatedAt: now };
 }

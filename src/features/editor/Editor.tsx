@@ -1,258 +1,220 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { blankSlide, LAYOUTS, LAYOUT_LABELS, TRANSITIONS, type Layout, type Slide, type ThemeId } from '../../core/model';
-import { slideOps, useStore } from '../../core/store';
-import { getTheme, THEME_IDS } from '../../core/themes';
+import { uid, type Elem } from '../../core/model';
+import { mapElems, removeBlock, removeFrame } from '../../core/ops';
+import { useStore } from '../../core/store';
 import { deckToJson } from '../../core/io';
 import { download, exportPptx, fileName } from '../../export/pptx';
-import { QUICK_ACTIONS, rewriteSlide } from '../../ai/generate';
-import { ScaledSlide, SlideView } from '../../ui/SlideView';
+import { FrameView } from '../../ui/FrameView';
+import { Icon } from '../../ui/blocks';
 import { useLogo, useTheme } from '../../ui/hooks';
-import { ContentPanel } from './ContentPanel';
+import { CanvasView } from './CanvasView';
+import { FrameRail } from './FrameRail';
+import { Inspector } from './Inspector';
+import { SlideStage } from './SlideStage';
+import { IconBtn } from './fields';
 
-const TRANSITION_LABELS = { none: 'Aucune', fade: 'Fondu', slide: 'Glissement', zoom: 'Zoom' } as const;
-
-export function changeLayout(s: Slide, layout: Layout): Slide {
-  const b = blankSlide(layout);
-  return { ...b, ...s, layout, id: s.id, title: s.title || b.title };
+function isTyping(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  return !!el && (!!el.closest('input, textarea, select') || el.isContentEditable);
 }
 
 export function Editor() {
   const deck = useStore((s) => s.deck);
-  const selected = useStore((s) => s.selected);
-  const settings = useStore((s) => s.settings);
+  const frameId = useStore((s) => s.frameId);
+  const view = useStore((s) => s.view);
   const canUndo = useStore((s) => s.past.length > 0);
   const canRedo = useStore((s) => s.future.length > 0);
-  const { update, updateSlide, select, undo, redo, go } = useStore.getState();
+  const settings = useStore((s) => s.settings);
+  const { update, undo, redo, go, setView } = useStore.getState();
   const theme = useTheme(deck?.themeId);
   const logo = useLogo(deck?.themeId);
-  const [tab, setTab] = useState<'content' | 'style' | 'ai'>('content');
-  const [addOpen, setAddOpen] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
   const [printing, setPrinting] = useState(false);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiError, setAiError] = useState('');
-  const [instruction, setInstruction] = useState('');
-  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = (e.target as HTMLElement)?.closest('input, textarea, select');
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) {
+      const st = useStore.getState();
+      const mod = e.ctrlKey || e.metaKey;
+      if (isTyping(e.target)) return;
+      const k = e.key.toLowerCase();
+      if (mod && k === 'z') {
         e.preventDefault();
-        if (e.shiftKey) redo();
-        else undo();
+        if (e.shiftKey) st.redo();
+        else st.undo();
+        return;
+      }
+      if (mod && k === 'y') {
+        e.preventDefault();
+        st.redo();
+        return;
+      }
+      const sel = st.sel;
+      if (e.key === 'Escape') return st.select({ kind: 'none' });
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (sel.kind === 'elems') st.update((d) => mapElems(d, sel.frameId, (els) => els.filter((x) => !sel.ids.includes(x.id))));
+        else if (sel.kind === 'block') st.update((d) => removeBlock(d, sel.frameId, sel.blockId));
+        else if (sel.kind === 'frames' && st.deck && st.deck.frames.length > sel.ids.length) st.update((d) => sel.ids.reduce((acc, id) => removeFrame(acc, id), d));
+        else return;
+        e.preventDefault();
+        return;
+      }
+      if (sel.kind === 'elems' && st.deck) {
+        const list = (sel.frameId ? st.deck.frames.find((f) => f.id === sel.frameId)?.elements : st.deck.canvas.elements) ?? [];
+        const chosen = list.filter((x) => sel.ids.includes(x.id));
+        if (mod && k === 'c') {
+          st.setClipboard({ elems: structuredClone(chosen) });
+          return;
+        }
+        if (mod && k === 'd') {
+          e.preventDefault();
+          const copies = chosen.map((x) => ({ ...structuredClone(x), id: uid(), x: x.x + 30, y: x.y + 30 }));
+          st.update((d) => mapElems(d, sel.frameId, (els) => [...els, ...copies]));
+          st.select({ kind: 'elems', frameId: sel.frameId, ids: copies.map((x) => x.id) });
+          return;
+        }
+        const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        const a = arrows[e.key];
+        if (a) {
+          e.preventDefault();
+          const step = e.shiftKey ? 10 : 1;
+          st.update((d) => mapElems(d, sel.frameId, (els) => els.map((x) => (sel.ids.includes(x.id) ? { ...x, x: x.x + a[0] * step, y: x.y + a[1] * step } : x))), { coalesce: `nudge:${sel.ids.join()}` });
+          return;
+        }
+      }
+      if (mod && k === 'v' && st.clipboard && st.deck) {
+        e.preventDefault();
+        const target = st.view === 'canvas' ? null : st.frameId;
+        const copies: Elem[] = st.clipboard.elems.map((x) => ({ ...structuredClone(x), id: uid(), x: x.x + 24, y: x.y + 24 }));
+        st.update((d) => mapElems(d, target, (els) => [...els, ...copies]));
+        st.select({ kind: 'elems', frameId: target, ids: copies.map((x) => x.id) });
+        return;
+      }
+      if (st.view === 'slide' && st.deck && (e.key === 'PageDown' || e.key === 'PageUp')) {
+        const i = st.deck.path.indexOf(st.frameId ?? '');
+        const next = st.deck.path[i + (e.key === 'PageDown' ? 1 : -1)];
+        if (next) st.setFrame(next);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
-
-  useEffect(() => {
-    listRef.current?.querySelector('.ed-thumb.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [selected]);
+  }, []);
 
   useEffect(() => {
     if (!printing) return;
     const done = () => setPrinting(false);
     window.addEventListener('afterprint', done);
-    const t = setTimeout(() => window.print(), 300);
+    const t = setTimeout(() => window.print(), 500);
     return () => {
       clearTimeout(t);
       window.removeEventListener('afterprint', done);
     };
   }, [printing]);
 
-  if (!deck) {
-    go({ name: 'home' });
-    return null;
-  }
-  const slide = deck.slides[selected];
-  const patch = (p: Partial<Slide>, coalesce?: boolean) => updateSlide(selected, p, { coalesce: !!coalesce });
-  const setSlides = (fn: (s: Slide[]) => Slide[]) => update((d) => ({ ...d, slides: fn(d.slides) }));
+  if (!deck) return null;
+  const frame = deck.frames.find((f) => f.id === frameId) ?? deck.frames[0];
+  const page = frame ? deck.path.indexOf(frame.id) : -1;
+  const start = Math.max(0, page);
 
-  const add = (layout: Layout) => {
-    setSlides((s) => slideOps.insert(s, selected + 1, blankSlide(layout)));
-    select(selected + 1);
-    setAddOpen(false);
-    setTab('content');
-  };
-
-  const doExport = async () => {
-    setExporting(true);
+  const exportFile = async () => {
+    setMenu(false);
+    setErr('');
+    setBusy('Création du fichier PowerPoint…');
     try {
-      const blob = await exportPptx(deck, getTheme(deck.themeId, settings.brand), {
-        logo,
-        joinHint: 'Réponses en direct : lance le mode présentation de Menelik Slides.',
-      });
+      const blob = await exportPptx(deck, theme, { logo });
       download(blob, fileName(deck.title, 'pptx'));
     } catch (e) {
-      alert('Export impossible : ' + (e instanceof Error ? e.message : String(e)));
+      setErr(e instanceof Error ? e.message : 'Export impossible.');
     } finally {
-      setExporting(false);
-    }
-  };
-
-  const runAi = async (instr: string) => {
-    if (!slide || !instr.trim()) return;
-    setAiBusy(true);
-    setAiError('');
-    try {
-      const next = await rewriteSlide(settings, deck.title, slide, instr);
-      patch(next);
-      setInstruction('');
-    } catch (e) {
-      setAiError(e instanceof Error ? e.message : 'Échec.');
-    } finally {
-      setAiBusy(false);
+      setBusy('');
     }
   };
 
   return (
     <div className="editor">
       <header className="top">
-        <button className="btn ghost" onClick={() => go({ name: 'home' })} aria-label="Retour à l’accueil">←</button>
-        <input
-          className="input grow"
-          style={{ fontWeight: 700, minWidth: 0 }}
-          value={deck.title}
-          aria-label="Titre de la présentation"
-          onChange={(e) => update((d) => ({ ...d, title: e.target.value }), { coalesce: true })}
-        />
-        <button className="btn icon ghost" onClick={undo} disabled={!canUndo} title="Annuler" aria-label="Annuler">↶</button>
-        <button className="btn icon ghost hide-narrow" onClick={redo} disabled={!canRedo} title="Rétablir" aria-label="Rétablir">↷</button>
-        <button className="btn" onClick={doExport} disabled={exporting}>{exporting ? 'Export…' : '⤓ PowerPoint'}</button>
-        <button className="btn" onClick={() => setPrinting(true)} title="Exporter en PDF via l’impression">PDF</button>
-        <button className="btn ghost hide-narrow" title="Sauvegarde .json" onClick={() => download(new Blob([deckToJson(deck)], { type: 'application/json' }), fileName(deck.title, 'json'))}>JSON</button>
-        <button className="btn primary" onClick={() => go({ name: 'present', deckId: deck.id, start: selected })}>▶ Présenter</button>
+        <button className="ib" onClick={() => go({ name: 'home' })} title="Mes présentations" aria-label="Mes présentations">
+          <Icon name="House" size={20} />
+        </button>
+        <input className="title-in" value={deck.title} aria-label="Titre de la présentation" onChange={(e) => update((d) => ({ ...d, title: e.target.value }), { coalesce: 'title' })} />
+        <IconBtn icon="Undo2" label="Annuler (Ctrl+Z)" onClick={undo} disabled={!canUndo} />
+        <IconBtn icon="Redo2" label="Rétablir (Ctrl+Maj+Z)" onClick={redo} disabled={!canRedo} />
+        <div className="grow" />
+        <div className="view-switch" role="tablist" aria-label="Vue">
+          <button role="tab" aria-selected={view === 'slide'} className={view === 'slide' ? 'on' : ''} onClick={() => setView('slide')}>
+            <Icon name="RectangleHorizontal" size={17} /> <span>Frame</span>
+          </button>
+          <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'on' : ''} onClick={() => setView('canvas')}>
+            <Icon name="Map" size={17} /> <span>Toile</span>
+          </button>
+        </div>
+        <div className="grow" />
+        <div className="menu-wrap">
+          <button className="btn ghost" onClick={() => setMenu((v) => !v)} aria-expanded={menu}>
+            <Icon name="Share" size={18} /> <span className="hide-narrow">Exporter</span>
+          </button>
+          {menu && (
+            <div className="pop down" onPointerLeave={() => setMenu(false)}>
+              <button className="menu-item" onClick={() => void exportFile()}>
+                <Icon name="Presentation" size={18} /> PowerPoint (.pptx)
+              </button>
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setMenu(false);
+                  setPrinting(true);
+                }}
+              >
+                <Icon name="FileText" size={18} /> PDF (impression)
+              </button>
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setMenu(false);
+                  download(new Blob([deckToJson(deck)], { type: 'application/json' }), fileName(deck.title, 'json'));
+                }}
+              >
+                <Icon name="FileJson" size={18} /> Sauvegarde (.json)
+              </button>
+            </div>
+          )}
+        </div>
+        <button className="btn primary" onClick={() => go({ name: 'present', deckId: deck.id, start })}>
+          <Icon name="Play" size={18} /> <span>Présenter</span>
+        </button>
       </header>
-
-      <div className="ed-main">
-        <div className="ed-list" ref={listRef}>
-          {deck.slides.map((s, i) => (
-            <div key={s.id} className={`ed-thumb ${i === selected ? 'on' : ''}`} onClick={() => select(i)} role="button" aria-label={`Slide ${i + 1}`}>
-              <span className="n">{i + 1}</span>
-              <ScaledSlide slide={s} theme={theme} index={i} total={deck.slides.length} footer={deck.footer} logo={logo} thumb />
-            </div>
-          ))}
-        </div>
-
-        <div className="ed-stage">
-          <div className="ed-canvas">
-            {slide && <ScaledSlide slide={slide} theme={theme} index={selected} total={deck.slides.length} footer={deck.footer} logo={logo} />}
-          </div>
-          <div className="ed-tools">
-            <button className="btn sm primary" onClick={() => setAddOpen(true)}>+ Slide</button>
-            <button className="btn sm" onClick={() => { setSlides((s) => slideOps.duplicate(s, selected)); select(selected + 1); }}>Dupliquer</button>
-            <button className="btn sm" disabled={selected === 0} onClick={() => { setSlides((s) => slideOps.move(s, selected, selected - 1)); select(selected - 1); }}>↑ Monter</button>
-            <button className="btn sm" disabled={selected >= deck.slides.length - 1} onClick={() => { setSlides((s) => slideOps.move(s, selected, selected + 1)); select(selected + 1); }}>↓ Descendre</button>
-            <span className="grow" />
-            <button className="btn sm danger" disabled={deck.slides.length <= 1} onClick={() => setSlides((s) => slideOps.remove(s, selected))}>Supprimer</button>
-          </div>
-        </div>
-
-        <aside className="ed-panel">
-          <div className="tabs" role="tablist">
-            {(['content', 'style', 'ai'] as const).map((t) => (
-              <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-                {t === 'content' ? 'Contenu' : t === 'style' ? 'Style' : '✨ IA'}
-              </button>
-            ))}
-          </div>
-
-          {slide && tab === 'content' && <ContentPanel key={slide.id} slide={slide} deck={deck} patch={patch} />}
-
-          {slide && tab === 'style' && (
-            <>
-              <h3 style={{ marginTop: 0 }}>Mise en page</h3>
-              <div className="layout-grid">
-                {LAYOUTS.map((l) => (
-                  <button key={l} className={`btn sm ${slide.layout === l ? 'active' : ''}`} onClick={() => patch(changeLayout(slide, l))}>
-                    {LAYOUT_LABELS[l]}
-                  </button>
-                ))}
-              </div>
-              <h3>Transition</h3>
-              <div className="seg">
-                {TRANSITIONS.map((t) => (
-                  <button key={t} className={slide.transition === t ? 'on' : ''} onClick={() => patch({ transition: t })}>
-                    {TRANSITION_LABELS[t]}
-                  </button>
-                ))}
-              </div>
-              <button className="btn sm" style={{ marginTop: 8 }} onClick={() => update((d) => ({ ...d, slides: d.slides.map((s) => ({ ...s, transition: slide.transition })) }))}>
-                Appliquer à toutes les slides
-              </button>
-              <h3>Animation</h3>
-              <label className="row" style={{ minHeight: 44 }}>
-                <input type="checkbox" checked={slide.build} onChange={(e) => patch({ build: e.target.checked })} style={{ width: 22, height: 22 }} />
-                <span>Dévoiler les éléments un par un</span>
-              </label>
-              <p className="muted small">Puces, chiffres clés et étapes apparaissent à chaque clic, en présentation comme dans PowerPoint (puces).</p>
-
-              <h3>Thème de la présentation</h3>
-              <select className="input" value={deck.themeId} onChange={(e) => update((d) => ({ ...d, themeId: e.target.value as ThemeId }))}>
-                {THEME_IDS.map((id) => (
-                  <option key={id} value={id}>{getTheme(id, settings.brand).name}</option>
-                ))}
-              </select>
-              <label className="field" style={{ marginTop: 14 }}>
-                <span>Pied de page (auteur, établissement…)</span>
-                <input value={deck.footer ?? ''} onChange={(e) => update((d) => ({ ...d, footer: e.target.value }), { coalesce: true })} />
-              </label>
-            </>
-          )}
-
-          {slide && tab === 'ai' && (
-            <>
-              {!settings.apiKey && <p className="err">Ajoute ta clé API dans les Réglages.</p>}
-              <p className="muted small" style={{ marginTop: 0 }}>Retravaille la slide sélectionnée. Annulable avec ↶.</p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {QUICK_ACTIONS.map((a) => (
-                  <button key={a} className="btn sm" style={{ justifyContent: 'flex-start', whiteSpace: 'normal', textAlign: 'left', padding: '8px 12px' }} disabled={aiBusy || !settings.apiKey} onClick={() => runAi(a)}>
-                    {a}
-                  </button>
-                ))}
-              </div>
-              <label className="field" style={{ marginTop: 14 }}>
-                <span>Consigne libre</span>
-                <textarea rows={3} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="Ex. : ajoute un exemple concret tiré du secteur bancaire" />
-              </label>
-              <button className="btn primary" style={{ width: '100%' }} disabled={aiBusy || !instruction.trim() || !settings.apiKey} onClick={() => runAi(instruction)}>
-                {aiBusy ? 'L’IA travaille…' : 'Appliquer'}
-              </button>
-              {aiError && <p className="err">{aiError}</p>}
-            </>
-          )}
-        </aside>
-      </div>
-
-      {addOpen && (
-        <div className="modal-bg" onClick={() => setAddOpen(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Ajouter une slide">
-            <h2>Ajouter une slide</h2>
-            <div className="theme-pick">
-              {LAYOUTS.map((l) => (
-                <button key={l} onClick={() => add(l)} aria-label={LAYOUT_LABELS[l]}>
-                  <div className="thumb" aria-hidden="true">
-                    <ScaledSlide slide={blankSlide(l)} theme={theme} index={0} total={1} thumb />
-                  </div>
-                  <span>{LAYOUT_LABELS[l]}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+      {(busy || err) && (
+        <div className={`banner ${err ? 'err' : ''}`} role="status">
+          {busy || err}
+          {err && <IconBtn icon="X" label="Fermer" onClick={() => setErr('')} />}
         </div>
       )}
-
+      <div className={`ed-main view-${view}`}>
+        {view === 'slide' && <FrameRail deck={deck} theme={theme} />}
+        <main className="ed-center">
+          {view === 'slide' && frame ? (
+            <SlideStage key={frame.id} frame={frame} theme={theme} footer={deck.footer ?? settings.footer} page={page >= 0 ? page + 1 : undefined} logo={logo} />
+          ) : (
+            <CanvasView deck={deck} theme={theme} />
+          )}
+        </main>
+        <Inspector deck={deck} frame={frame} theme={theme} />
+      </div>
       {printing &&
         createPortal(
           <div className="print-root">
-            {deck.slides.map((s, i) => (
-              <div className="print-page" key={s.id}>
-                <SlideView slide={s} theme={theme} index={i} total={deck.slides.length} footer={deck.footer} logo={logo} thumb />
-              </div>
-            ))}
+            {deck.path
+              .map((id) => deck.frames.find((f) => f.id === id))
+              .filter((f) => !!f && f.shape !== 'invisible')
+              .map((f, i) => (
+                <div className="print-page" key={`${f!.id}-${i}`} style={{ background: f!.shape === 'circle' ? theme.canvas.bg : undefined }}>
+                  <div style={{ display: 'grid', placeItems: 'center', width: 1280, height: 720 }}>
+                    <FrameView frame={f!} theme={theme} footer={deck.footer ?? settings.footer} page={i + 1} logo={logo} />
+                  </div>
+                </div>
+              ))}
           </div>,
           document.body,
         )}

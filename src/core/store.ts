@@ -1,116 +1,125 @@
 import { create } from 'zustand';
-import type { Deck, Slide } from './model';
-import { uid } from './model';
+import type { Deck, Elem } from './model';
 import { saveDeck } from './db';
 import { loadSettings, storeSettings, type Settings } from './settings';
 
 export type Route =
   | { name: 'home' }
   | { name: 'wizard' }
+  | { name: 'templates' }
   | { name: 'editor'; deckId: string }
   | { name: 'present'; deckId: string; start: number }
   | { name: 'settings' }
   | { name: 'join'; peerId: string };
 
+export type Selection =
+  | { kind: 'none' }
+  | { kind: 'block'; frameId: string; blockId: string }
+  | { kind: 'elems'; frameId: string | null; ids: string[] }
+  | { kind: 'frames'; ids: string[] };
+
+export type View = 'slide' | 'canvas';
+
 interface State {
   route: Route;
   settings: Settings;
   deck: Deck | null;
-  selected: number;
+  /** Frame affichée dans la vue Slide. */
+  frameId: string | null;
+  sel: Selection;
+  view: View;
   past: Deck[];
   future: Deck[];
+  clipboard: { elems: Elem[] } | null;
   go: (r: Route) => void;
   setSettings: (patch: Partial<Settings>) => void;
   openDeck: (d: Deck) => void;
-  /** Applique une modification au deck courant, avec historique et sauvegarde. */
-  update: (fn: (d: Deck) => Deck, opts?: { coalesce?: boolean }) => void;
-  updateSlide: (index: number, patch: Partial<Slide>, opts?: { coalesce?: boolean }) => void;
-  select: (i: number) => void;
+  update: (fn: (d: Deck) => Deck, opts?: { coalesce?: string }) => void;
+  setFrame: (id: string | null) => void;
+  select: (s: Selection) => void;
+  setView: (v: View) => void;
   undo: () => void;
   redo: () => void;
+  setClipboard: (c: State['clipboard']) => void;
 }
 
-const HISTORY = 60;
-let lastCoalesce = 0;
+const HISTORY = 80;
+let lastKey = '';
+let lastAt = 0;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
 
 function scheduleSave(d: Deck) {
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => void saveDeck(d), 300);
+  saveTimer = setTimeout(() => void saveDeck(d), 400);
+}
+
+/** Corrige la frame courante et la sélection si elles n'existent plus. */
+function sanitize(deck: Deck, frameId: string | null, sel: Selection): { frameId: string | null; sel: Selection } {
+  const has = (id: string | null) => id !== null && deck.frames.some((f) => f.id === id);
+  const fid = has(frameId) ? frameId : (deck.path[0] ?? deck.frames[0]?.id ?? null);
+  let s: Selection = sel;
+  if (sel.kind === 'block') {
+    const f = deck.frames.find((x) => x.id === sel.frameId);
+    if (!f?.blocks.some((b) => b.id === sel.blockId)) s = { kind: 'none' };
+  } else if (sel.kind === 'elems') {
+    const els = sel.frameId === null ? deck.canvas.elements : deck.frames.find((x) => x.id === sel.frameId)?.elements;
+    const ids = sel.ids.filter((id) => els?.some((e) => e.id === id));
+    s = ids.length ? { ...sel, ids } : { kind: 'none' };
+  } else if (sel.kind === 'frames') {
+    const ids = sel.ids.filter((id) => has(id));
+    s = ids.length ? { kind: 'frames', ids } : { kind: 'none' };
+  }
+  return { frameId: fid, sel: s };
 }
 
 export const useStore = create<State>((set, get) => ({
   route: { name: 'home' },
   settings: loadSettings(),
   deck: null,
-  selected: 0,
+  frameId: null,
+  sel: { kind: 'none' },
+  view: 'slide',
   past: [],
   future: [],
+  clipboard: null,
   go: (route) => set({ route }),
   setSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
     storeSettings(settings);
     set({ settings });
   },
-  openDeck: (deck) => set({ deck, selected: 0, past: [], future: [] }),
+  openDeck: (deck) => set({ deck, frameId: deck.path[0] ?? deck.frames[0]?.id ?? null, sel: { kind: 'none' }, past: [], future: [] }),
   update: (fn, opts) => {
     const cur = get().deck;
     if (!cur) return;
     const next = { ...fn(cur), updatedAt: Date.now() };
-    // Les frappes successives dans un même champ forment une seule étape d'annulation.
+    // Les modifications successives d'un même champ (frappe, glisser) forment une seule étape d'annulation.
     const now = Date.now();
-    const merge = opts?.coalesce && now - lastCoalesce < 1200;
-    lastCoalesce = opts?.coalesce ? now : 0;
+    const merge = !!opts?.coalesce && opts.coalesce === lastKey && now - lastAt < 1500;
+    lastKey = opts?.coalesce ?? '';
+    lastAt = now;
     const past = merge ? get().past : [...get().past, cur].slice(-HISTORY);
-    const selected = Math.min(get().selected, Math.max(0, next.slides.length - 1));
-    set({ deck: next, past, future: [], selected });
+    set({ deck: next, past, future: [], ...sanitize(next, get().frameId, get().sel) });
     scheduleSave(next);
   },
-  updateSlide: (index, patch, opts) =>
-    get().update(
-      (d) => ({ ...d, slides: d.slides.map((s, i) => (i === index ? { ...s, ...patch } : s)) }),
-      opts,
-    ),
-  select: (selected) => set({ selected }),
+  setFrame: (frameId) => set({ frameId, sel: { kind: 'none' } }),
+  select: (sel) => set({ sel }),
+  setView: (view) => set({ view, sel: { kind: 'none' } }),
   undo: () => {
     const { past, deck, future } = get();
     const prev = past[past.length - 1];
     if (!prev || !deck) return;
-    set({ deck: prev, past: past.slice(0, -1), future: [deck, ...future], selected: Math.min(get().selected, prev.slides.length - 1) });
+    lastKey = '';
+    set({ deck: prev, past: past.slice(0, -1), future: [deck, ...future], ...sanitize(prev, get().frameId, get().sel) });
     scheduleSave(prev);
   },
   redo: () => {
     const { past, deck, future } = get();
     const next = future[0];
     if (!next || !deck) return;
-    set({ deck: next, past: [...past, deck], future: future.slice(1), selected: Math.min(get().selected, next.slides.length - 1) });
+    lastKey = '';
+    set({ deck: next, past: [...past, deck], future: future.slice(1), ...sanitize(next, get().frameId, get().sel) });
     scheduleSave(next);
   },
+  setClipboard: (clipboard) => set({ clipboard }),
 }));
-
-/** Opérations pures sur la liste des slides (testées unitairement). */
-export const slideOps = {
-  insert(slides: Slide[], at: number, s: Slide): Slide[] {
-    const copy = [...slides];
-    copy.splice(at, 0, s);
-    return copy;
-  },
-  remove(slides: Slide[], at: number): Slide[] {
-    const removed = slides[at];
-    return slides
-      .filter((_, i) => i !== at)
-      .map((s) => (s.links && removed ? { ...s, links: s.links.filter((l) => l.targetId !== removed.id) } : s));
-  },
-  move(slides: Slide[], from: number, to: number): Slide[] {
-    if (to < 0 || to >= slides.length) return slides;
-    const copy = [...slides];
-    const [s] = copy.splice(from, 1);
-    if (s) copy.splice(to, 0, s);
-    return copy;
-  },
-  duplicate(slides: Slide[], at: number): Slide[] {
-    const s = slides[at];
-    if (!s) return slides;
-    return slideOps.insert(slides, at + 1, { ...structuredClone(s), id: uid() });
-  },
-};

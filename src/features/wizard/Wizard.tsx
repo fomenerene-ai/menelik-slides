@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react';
 import { generateDeck, type Brief } from '../../ai/generate';
 import { saveDeck } from '../../core/db';
-import { blankSlide, newDeck, type ThemeId } from '../../core/model';
 import { useStore } from '../../core/store';
 import { THEME_IDS, getTheme } from '../../core/themes';
-import { ScaledSlide } from '../../ui/SlideView';
+import { FRAME_PRESETS } from '../../core/templates';
+import { ScaledFrame } from '../../ui/FrameView';
+import { Icon } from '../../ui/blocks';
 import { pickFile } from '../../ui/hooks';
+
+type ThemeId = string;
 
 function Seg<T extends string>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
   return (
@@ -21,15 +24,15 @@ function Seg<T extends string>({ value, options, onChange }: { value: T; options
 
 export function ThemePicker({ value, onChange }: { value: ThemeId; onChange: (t: ThemeId) => void }) {
   const brand = useStore((s) => s.settings.brand);
-  const sample = { ...blankSlide('title'), title: 'Aperçu du thème', subtitle: 'Sous-titre' };
+  const [sample] = useState(() => (FRAME_PRESETS.find((p) => p.id === 'cards') ?? FRAME_PRESETS[0])!.make());
   return (
     <div className="theme-pick">
       {THEME_IDS.map((id) => {
         const t = getTheme(id, brand);
         return (
           <button key={id} type="button" className={id === value ? 'on' : ''} onClick={() => onChange(id)} aria-pressed={id === value}>
-            <div className="thumb" aria-hidden="true">
-              <ScaledSlide slide={sample} theme={t} index={0} total={1} logo={id === 'brand' ? brand.logo : undefined} thumb />
+            <div className="thumb" aria-hidden="true" style={{ background: t.canvas.bg }}>
+              <ScaledFrame width={176} frame={sample} theme={t} logo={id === 'brand' ? brand.logo : undefined} thumb />
             </div>
             <span>{t.name}</span>
           </button>
@@ -52,8 +55,9 @@ export function Wizard() {
     language: 'fr',
     tone: 'pédagogique',
     interactive: true,
+    style: 'auto',
   });
-  const [themeId, setThemeId] = useState<ThemeId>('academic');
+  const [themeId, setThemeId] = useState<ThemeId>('aurore');
   const [busy, setBusy] = useState(false);
   const [chars, setChars] = useState(0);
   const [error, setError] = useState('');
@@ -67,8 +71,7 @@ export function Wizard() {
     setChars(0);
     abort.current = new AbortController();
     try {
-      const res = await generateDeck(settings, brief, setChars, abort.current.signal);
-      const deck = newDeck(res.title, themeId, res.slides);
+      const deck = await generateDeck(settings, brief, themeId, setChars, abort.current.signal);
       if (settings.footer) deck.footer = settings.footer;
       await saveDeck(deck);
       openDeck(deck);
@@ -80,14 +83,14 @@ export function Wizard() {
     }
   };
 
-  // ~700 caractères de JSON par slide : estimation pour la barre de progression.
-  const pct = Math.min(97, Math.round((chars / (brief.slideCount * 700)) * 100));
+  // ~900 caractères de JSON par frame : estimation pour la barre de progression.
+  const pct = Math.min(97, Math.round((chars / (brief.slideCount * 900)) * 100));
 
   return (
     <>
       <header className="top">
         <button className="btn ghost" onClick={() => go({ name: 'home' })} disabled={busy}>
-          ← Retour
+          Retour
         </button>
         <h1 className="grow">Générer une présentation</h1>
       </header>
@@ -129,17 +132,21 @@ export function Wizard() {
               if (f) set({ material: (brief.material ? brief.material + '\n\n' : '') + (await f.text()) });
             }}
           >
-            + Ajouter un fichier texte (.txt, .md, .csv)
+            <Icon name="FilePlus" size={16} /> Ajouter un fichier texte (.txt, .md, .csv)
           </button>
           <div className="row" style={{ marginTop: 16 }}>
             <label className="field">
-              <span>Nombre de slides : {brief.slideCount}</span>
+              <span>Nombre de frames : {brief.slideCount}</span>
               <input type="range" min={5} max={30} value={brief.slideCount} onChange={(e) => set({ slideCount: Number(e.target.value) })} />
             </label>
             <div className="field">
               <span>Langue</span>
               <Seg value={brief.language} onChange={(language) => set({ language })} options={[['fr', 'Français'], ['en', 'English']]} />
             </div>
+          </div>
+          <div className="field">
+            <span>Parcours</span>
+            <Seg value={brief.style} onChange={(style) => set({ style })} options={[['auto', 'Au choix de l’IA'], ['prezi', 'Zoom par thèmes (Prezi)'], ['linear', 'Linéaire']]} />
           </div>
           <div className="field">
             <span>Ton</span>
@@ -161,7 +168,7 @@ export function Wizard() {
                 <div style={{ width: `${chars ? pct : 4}%`, height: '100%', background: 'var(--c-brand)', transition: 'width .4s' }} />
               </div>
               <div className="row" style={{ marginTop: 10 }}>
-                <span className="muted grow">{chars ? `Rédaction des slides… ${pct} %` : 'Réflexion sur le plan…'}</span>
+                <span className="muted grow">{chars ? `Composition des frames… ${pct} %` : 'Réflexion sur le plan…'}</span>
                 <button className="btn" onClick={() => abort.current?.abort()}>
                   Annuler
                 </button>
@@ -169,7 +176,7 @@ export function Wizard() {
             </div>
           ) : (
             <button className="btn primary" style={{ marginTop: 8, width: '100%' }} onClick={run} disabled={!settings.apiKey}>
-              ✨ Générer la présentation
+              <Icon name="Sparkles" size={18} /> Générer la présentation
             </button>
           )}
         </div>
