@@ -190,6 +190,11 @@ import {
   Type,
   Undo2,
   X,
+  ClipboardPaste,
+  FileUp,
+  ListTree,
+  Orbit,
+  WandSparkles,
 } from 'lucide-react';
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -538,4 +543,9 @@ export const UI_ICONS: Record<string, LucideIcon> = {
   Type,
   Undo2,
   X,
+  ClipboardPaste,
+  FileUp,
+  ListTree,
+  Orbit,
+  WandSparkles,
 };

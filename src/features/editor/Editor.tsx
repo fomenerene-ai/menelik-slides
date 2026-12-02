@@ -13,6 +13,8 @@ import { FrameRail } from './FrameRail';
 import { Inspector } from './Inspector';
 import { SlideStage } from './SlideStage';
 import { IconBtn } from './fields';
+import { Modal } from './pickers';
+import { TransformPanel } from '../transform/TransformPanel';
 
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -33,6 +35,8 @@ export function Editor() {
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [printing, setPrinting] = useState(false);
+  const [transforming, setTransforming] = useState(false);
+  const sel = useStore((s) => s.sel);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -117,6 +121,7 @@ export function Editor() {
   const frame = deck.frames.find((f) => f.id === frameId) ?? deck.frames[0];
   const page = frame ? deck.path.indexOf(frame.id) : -1;
   const start = Math.max(0, page);
+  const selIds = sel.kind === 'frames' && sel.ids.length ? sel.ids : frame && frame.shape !== 'invisible' ? [frame.id] : [];
 
   const exportFile = async () => {
     setMenu(false);
@@ -151,6 +156,9 @@ export function Editor() {
           </button>
         </div>
         <div className="grow" />
+        <button className="btn ghost" onClick={() => setTransforming(true)} title="Transformer avec l’IA">
+          <Icon name="WandSparkles" size={18} /> <span className="hide-narrow">Transformer</span>
+        </button>
         <div className="menu-wrap">
           <button className="btn ghost" onClick={() => setMenu((v) => !v)} aria-expanded={menu}>
             <Icon name="Share" size={18} /> <span className="hide-narrow">Exporter</span>
@@ -202,6 +210,22 @@ export function Editor() {
         </main>
         <Inspector deck={deck} frame={frame} theme={theme} />
       </div>
+      {transforming && (
+        <Modal title="Transformer avec l’IA" onClose={() => setTransforming(false)} wide>
+          <TransformPanel
+            deck={deck}
+            selection={selIds}
+            selectionLabel={selIds.length > 1 ? `Frames sélectionnées (${selIds.length})` : 'Frame courante'}
+            onCancel={() => setTransforming(false)}
+            onApply={(d) => {
+              update(() => d);
+              const st = useStore.getState();
+              if (!d.frames.some((f) => f.id === st.frameId)) st.setFrame(d.path[0] ?? d.frames[0]?.id ?? null);
+              setTransforming(false);
+            }}
+          />
+        </Modal>
+      )}
       {printing &&
         createPortal(
           <div className="print-root">

@@ -51,9 +51,23 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   let apiBody = null;
+  const calls = [];
   await page.route('https://api.anthropic.com/**', async (route) => {
     apiBody = JSON.parse(route.request().postData() ?? '{}');
-    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse(JSON.stringify(fakeDeck)) });
+    // Réponse selon la demande : page web, frame unique, plan de thèmes ou deck complet.
+    const props = Object.keys(apiBody.output_config?.format?.schema?.properties ?? {});
+    let text = JSON.stringify(fakeDeck);
+    if (apiBody.tools?.some((t) => t.type?.startsWith('web_fetch'))) {
+      calls.push('url');
+      text = '# Article importé\n\nIntroduction de la page.\n\n## Les points clés\n\n- Premier point\n- Second point\n\n## Conclusion\n\nUne phrase de fin.';
+    } else if (props.includes('frame')) {
+      calls.push('frame');
+      text = JSON.stringify({ frame: F({ blocks: [h('Refonte réussie'), { type: 'cards', variant: 'icons', items: [{ icon: 'Sparkles', title: 'Idée', text: 'Mise en forme' }, { icon: 'Rocket', title: 'Impact', text: 'Plus visuel' }] }] }) });
+    } else if (props.includes('parts')) {
+      calls.push('plan');
+      text = JSON.stringify({ parts: [{ title: 'Partie A', subtitle: null, frames: [2] }, { title: 'Partie B', subtitle: 'Suite', frames: [3] }], conclusion: null });
+    } else calls.push('deck');
+    await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse(text) });
   });
 
   await page.goto(URL_);
@@ -133,6 +147,75 @@ try {
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByLabel('Titre de la présentation').waitFor();
+
+  // Import fidèle du .pptx exporté (sans IA)
+  await page.getByRole('button', { name: 'Mes présentations' }).click();
+  const importFile = async (path) => {
+    await page.getByRole('button', { name: /^Importer/ }).click();
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Choisir un fichier' }).click()]);
+    await chooser.setFiles(path);
+    await page.locator('.imp-review').waitFor({ timeout: 30000 });
+  };
+  await importFile(pptxPath);
+  assert.ok((await page.locator('.imp-review').innerText()).includes('5 frames'));
+  await page.screenshot({ path: OUT + '10-import-pptx.png' });
+  await page.getByRole('button', { name: 'Ouvrir tel quel' }).click();
+  await page.getByLabel('Titre de la présentation').waitFor();
+  assert.equal(await page.locator('.rail-item').count(), 5);
+  assert.ok((await page.locator('.stage').innerText()).includes('La transition énergétique en Afrique'));
+
+  // Import d'un PDF paysage (texte + pages en images), puis refonte visuelle avec aperçu
+  await page.getByRole('button', { name: 'Mes présentations' }).click();
+  const pdfPage = await ctx.newPage();
+  await pdfPage.setContent(`<style>body{font-family:sans-serif;margin:40px}section{page-break-after:always}h1{font-size:48px}h2{font-size:34px}p,li{font-size:18px}</style>
+    <section><h1>Cours de physique</h1><p>Les bases de la mécanique</p></section>
+    <section><h2>Objectifs du cours</h2><ul><li>Comprendre les forces</li><li>Appliquer les lois de Newton</li></ul></section>
+    <section><h2>Conclusion</h2><p>Merci de votre attention.</p></section>`);
+  const pdfPath = OUT + 'cours.pdf';
+  await pdfPage.pdf({ path: pdfPath, landscape: true, format: 'A4' });
+  await pdfPage.close();
+  await importFile(pdfPath);
+  const review = await page.locator('.imp-review').innerText();
+  assert.ok(review.includes('3 frames') && review.includes('3 images'), review);
+  await page.getByRole('button', { name: /Transformer avec l’IA/ }).click();
+  await page.getByRole('radio', { name: /Refonte visuelle/ }).click();
+  await page.getByRole('button', { name: /^Transformer$/ }).click();
+  await page.locator('.tf-pair').first().waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('.tf-pair').count(), 3);
+  await page.screenshot({ path: OUT + '11-transform-preview.png' });
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+  await page.getByLabel('Titre de la présentation').waitFor();
+  assert.ok((await page.locator('.stage').innerText()).includes('Refonte réussie'));
+  assert.equal(calls.filter((c) => c === 'frame').length, 3);
+
+  // Mode Prezi dans l'éditeur : bulles de thèmes, annulable
+  await page.getByRole('button', { name: /Transformer/ }).first().click();
+  await page.getByRole('radio', { name: /Mode Prezi/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Transformer$/ }).click();
+  await page.locator('.tf-strips').waitFor({ timeout: 30000 });
+  await page.getByRole('button', { name: 'Appliquer' }).click();
+  await page.getByRole('tab', { name: /Toile/ }).click();
+  await page.locator('.canvas .cv-frame.round').first().waitFor();
+  assert.equal(await page.locator('.canvas .cv-frame.round').count(), 2);
+  await page.screenshot({ path: OUT + '12-prezi.png' });
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(200);
+  assert.equal(await page.locator('.canvas .cv-frame.round').count(), 0);
+  await page.getByRole('tab', { name: /Frame/ }).click();
+
+  // Import d'une page web (outil web de Claude, simulé)
+  await page.getByRole('button', { name: 'Mes présentations' }).click();
+  await page.getByRole('button', { name: /^Importer/ }).click();
+  await page.getByRole('tab', { name: /Page web/ }).click();
+  await page.getByPlaceholder('https://exemple.com/article').fill('exemple.com/article');
+  await page.getByRole('button', { name: 'Lire la page' }).click();
+  await page.locator('.imp-review').waitFor({ timeout: 30000 });
+  assert.equal(apiBody.tools[0].type, 'web_fetch_20260209');
+  assert.deepEqual(apiBody.tools[0].allowed_domains, ['exemple.com']);
+  assert.ok((await page.locator('.imp-review').innerText()).includes('Article importé'));
+  await page.getByRole('button', { name: 'Ouvrir tel quel' }).click();
+  await page.getByLabel('Titre de la présentation').waitFor();
+  assert.ok((await page.locator('.rail-item').count()) >= 3);
 
   // Tablette en portrait
   await page.setViewportSize({ width: 800, height: 1280 });

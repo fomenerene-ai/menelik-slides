@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react';
 import { deleteDeck, listDecks, saveDeck } from '../../core/db';
 import { uid, type Deck } from '../../core/model';
 import { useStore } from '../../core/store';
-import { deckFromJson, deckToJson } from '../../core/io';
+import { deckToJson } from '../../core/io';
 import { DECK_TEMPLATES, blankDeck, deckFromTemplate, type DeckTemplate } from '../../core/templates';
 import { download, fileName } from '../../export/pptx';
 import { ScaledFrame } from '../../ui/FrameView';
 import { Icon } from '../../ui/blocks';
-import { pickFile, useLogo, useTheme } from '../../ui/hooks';
+import { useLogo, useTheme } from '../../ui/hooks';
+import { ImportDialog } from './ImportDialog';
 
 const THUMB = 296;
 
@@ -90,7 +91,7 @@ function TemplateCard({ t, onPick }: { t: DeckTemplate; onPick: () => void }) {
 
 export function Home() {
   const [decks, setDecks] = useState<Deck[] | null>(null);
-  const [error, setError] = useState('');
+  const [importing, setImporting] = useState(false);
   const { go, openDeck } = useStore.getState();
   const hasKey = useStore((s) => !!s.settings.apiKey);
   const footer = useStore((s) => s.settings.footer);
@@ -103,19 +104,6 @@ export function Home() {
     await saveDeck(d);
     openDeck(d);
     go({ name: 'editor', deckId: d.id });
-  };
-
-  const importFile = async () => {
-    setError('');
-    const f = await pickFile('.json,application/json');
-    if (!f) return;
-    try {
-      const d = deckFromJson(await f.text());
-      await saveDeck(d);
-      refresh();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Import impossible.');
-    }
   };
 
   return (
@@ -139,10 +127,10 @@ export function Home() {
             <b>Page blanche</b>
             <span>Pars d’une frame vide et compose avec les blocs.</span>
           </button>
-          <button className="action" onClick={() => void importFile()}>
+          <button className="action" onClick={() => setImporting(true)}>
             <Icon name="Upload" size={28} />
             <b>Importer</b>
-            <span>Une sauvegarde Menelik (.json). PowerPoint, PDF et Word arrivent bientôt.</span>
+            <span>PowerPoint, PDF, Word, page web ou texte : repris fidèlement, puis sublimé par l’IA si tu veux.</span>
           </button>
         </section>
         {!hasKey && (
@@ -160,7 +148,19 @@ export function Home() {
             .
           </p>
         )}
-        {error && <p className="err">{error}</p>}
+        {importing && (
+          <ImportDialog
+            onClose={() => setImporting(false)}
+            onOpen={(d) => {
+              setImporting(false);
+              void openNew(d);
+            }}
+            onSaved={(d) => {
+              setImporting(false);
+              void saveDeck(d).then(refresh);
+            }}
+          />
+        )}
 
         <h2 className="sec-h">Modèles</h2>
         <div className="tpl-strip">

@@ -7,6 +7,7 @@ import { ICON_NAMES, ICON_TAGS } from '../../ui/icons';
 import { ScaledFrame } from '../../ui/FrameView';
 import { imageFileToDataUrl } from '../../ui/media';
 import { pickFile } from '../../ui/hooks';
+import { useStore } from '../../core/store';
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -131,6 +132,7 @@ export function ImageDialog({ onPick, onClose }: { onPick: (src: string) => void
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const assets = useStore((s) => s.deck?.assets ?? []);
   const fromFile = async () => {
     const f = await pickFile('image/*');
     if (!f) return;
@@ -155,6 +157,18 @@ export function ImageDialog({ onPick, onClose }: { onPick: (src: string) => void
           Utiliser
         </button>
       </div>
+      {assets.length > 0 && (
+        <>
+          <h3 className="mini-h">Images de la présentation ({assets.length})</h3>
+          <div className="asset-grid">
+            {assets.map((a) => (
+              <button key={a.id} onClick={() => onPick(a.src)} title={a.label} aria-label={a.label}>
+                <img src={a.src} alt="" loading="lazy" />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {err && <p className="err">{err}</p>}
       <p className="muted small">Les images importées restent sur ton appareil, intégrées à la présentation.</p>
     </Modal>

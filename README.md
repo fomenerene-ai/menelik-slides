@@ -19,6 +19,12 @@ où la caméra zoome d’une idée à l’autre.
 - **IA** (Claude, ta clé) : génère une présentation entière (frames, blocs, parcours, notes d’orateur),
   ou retouche une frame : plus percutante, plus visuelle, en diagramme, enrichie, en quiz, en anglais,
   ou selon ta consigne. Elle n’invente pas de chiffres présentés comme réels.
+- **Import** : PowerPoint (.pptx), PDF, Word (.docx), Markdown, texte collé ou page web. Le contenu est repris
+  fidèlement sans IA (titres, listes, images, tableaux, graphiques, notes, ordre), dans le thème de ton choix.
+  Les images importées et chaque page de PDF restent dans la bibliothèque de la présentation.
+- **Transformations IA**, à l’import ou plus tard, sur toute la présentation ou les frames choisies, avec aperçu
+  avant d’appliquer : refonte visuelle, restructuration, mode Prezi (thèmes zoomables), enrichissement
+  (notes, encadrés, quiz).
 - **Présentation** : vols de caméra avec zoom et rotation, dévoilement élément par élément, liens et
   détours avec retour, vue d’ensemble, notes d’orateur, écran noir, vidéos intégrées.
 - **Quiz et sondages en direct** : le public scanne un QR code et répond depuis son téléphone. Pair à pair
@@ -31,7 +37,7 @@ où la caméra zoome d’une idée à l’autre.
 
 1. **Réglages** : coller une clé API Anthropic (console.anthropic.com, avec une limite de dépense).
    La clé reste dans le navigateur et n’est envoyée qu’à `api.anthropic.com`.
-2. **Générer avec l’IA**, partir d’un **modèle** ou d’une **page blanche**.
+2. **Générer avec l’IA**, **Importer** un fichier ou une page web, partir d’un **modèle** ou d’une **page blanche**.
 3. Vue **Frame** pour composer, vue **Toile** pour organiser le parcours. Puis **Présenter** ou **Exporter**.
 
 Installer sur tablette : ouvrir l’adresse dans Chrome, menu ⋮, **Installer l’application**.
@@ -89,6 +95,11 @@ Galerie visuelle en développement : `http://localhost:5176/tests/visual/gallery
 - Les polices du thème doivent être installées sur l’ordinateur qui ouvre le .pptx (sinon PowerPoint en substitue une).
 - Décors, jauges, diagrammes en forme et icônes sont exportés en images ; textes, formes, graphiques et tableaux restent natifs.
 - Une image distante dont le serveur refuse le partage (CORS) n’est pas embarquée : préférer une image importée.
+- Import PowerPoint : les SmartArt, animations et formes dessinées ne sont pas repris ; la mise en page est
+  recomposée par les blocs (le contenu est fidèle, pas la position exacte de chaque élément).
+- Import PDF : le texte d’un PDF scanné n’est pas reconnu (chaque page est importée en image). Word : les zones de
+  texte flottantes et les en-têtes ou pieds de page sont ignorés.
+- Import d’une page web : la page doit être publique ; certains sites refusent la lecture automatique.
 - Les présentations sont stockées dans le navigateur (IndexedDB). Sauvegarder via **Réglages, Exporter**.
 
 ## Déploiement

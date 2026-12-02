@@ -20,7 +20,7 @@ export interface Brief {
   style: 'auto' | 'linear' | 'prezi';
 }
 
-const SYSTEM = `Tu es un directeur artistique et un concepteur de présentations de très haut niveau (cabinet de conseil, keynote, jury universitaire).
+export const SYSTEM = `Tu es un directeur artistique et un concepteur de présentations de très haut niveau (cabinet de conseil, keynote, jury universitaire).
 Tu produis des présentations splendides, claires et mémorables, composées de « frames » posées sur une toile infinie (comme Prezi) et remplies de blocs intelligents (comme Gamma).
 
 Principes éditoriaux :
@@ -45,7 +45,7 @@ Parcours (arrangement) :
 
 Ordre : frame de titre (tone hero, layout center), puis plan si plus de 8 frames, puis le développement, puis une conclusion (tone hero) avec un appel à l'action ou « Questions ? ».`;
 
-function client(settings: Settings): Anthropic {
+export function client(settings: Settings): Anthropic {
   if (!settings.apiKey) throw new AiError('Ajoute ta clé API Anthropic dans les Réglages.');
   // Clé personnelle stockée dans ce navigateur, envoyée seulement à api.anthropic.com.
   return new Anthropic({ apiKey: settings.apiKey, dangerouslyAllowBrowser: true, maxRetries: 2 });
@@ -53,7 +53,7 @@ function client(settings: Settings): Anthropic {
 
 export class AiError extends Error {}
 
-function explain(e: unknown): AiError {
+export function explain(e: unknown): AiError {
   if (e instanceof AiError) return e;
   if (e instanceof Anthropic.AuthenticationError) return new AiError('Clé API refusée. Vérifie-la dans les Réglages.');
   if (e instanceof Anthropic.PermissionDeniedError) return new AiError('Cette clé n’a pas accès au modèle choisi. Change de modèle dans les Réglages.');

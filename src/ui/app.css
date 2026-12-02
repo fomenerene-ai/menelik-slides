@@ -323,3 +323,38 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 @media (max-width: 900px) { .hide-narrow { display: none !important; } }
+
+/* Import et transformations IA */
+.imp-tabs { margin-bottom: 14px; }
+.imp-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.imp-pane { display: grid; gap: 10px; }
+.imp-pane textarea { width: 100%; resize: vertical; font: inherit; }
+.drop { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 34px 18px; border: 2px dashed var(--c-line); border-radius: 14px; color: var(--c-muted); transition: border-color .15s, background .15s; }
+.drop b { color: var(--c-text); font-size: 17px; }
+.drop.over { border-color: var(--c-brand); background: color-mix(in srgb, var(--c-brand) 7%, transparent); }
+.imp-review { display: grid; gap: 14px; }
+.imp-review > p { margin: 0; }
+.imp-warn { margin: 0; padding: 10px 12px 10px 30px; background: var(--c-soft); border-radius: 10px; font-size: 13px; line-height: 1.5; color: var(--c-muted); }
+.row.end { justify-content: flex-end; }
+.check { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; }
+.check input { width: 20px; height: 20px; }
+.tf { display: grid; gap: 14px; }
+.tf > p { margin: 0; }
+.tf-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.tf-kind { display: grid; gap: 6px; align-content: start; text-align: left; padding: 14px; border: 2px solid var(--c-line); border-radius: 12px; background: var(--c-panel); cursor: pointer; color: var(--c-text); }
+.tf-kind span { font-size: 13px; line-height: 1.4; color: var(--c-muted); }
+.tf-kind.on { border-color: var(--c-brand); background: color-mix(in srgb, var(--c-brand) 6%, var(--c-panel)); }
+.tf-kind svg { color: var(--c-brand); }
+.tf-sum { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.tf-thumb { flex: none; display: grid; place-items: center; overflow: hidden; border-radius: 8px; border: 1px solid var(--c-line); }
+.tf-strip { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+.tf-strips .mini-h:first-child { margin-top: 0; }
+.tf-pairs { display: grid; gap: 10px; max-height: 52vh; overflow: auto; justify-content: start; }
+.tf-pair { display: flex; align-items: center; gap: 10px; color: var(--c-muted); }
+.tf-new { width: 200px; height: 112px; flex: none; display: grid; place-items: center; border: 1px dashed var(--c-line); border-radius: 8px; font-size: 13px; }
+.progress { height: 8px; border-radius: 4px; background: var(--c-soft); overflow: hidden; }
+.progress span { display: block; height: 100%; background: var(--c-brand); transition: width .3s; }
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; max-height: 260px; overflow: auto; }
+.asset-grid button { padding: 0; border: 2px solid var(--c-line); border-radius: 8px; overflow: hidden; background: var(--c-soft); cursor: pointer; aspect-ratio: 4/3; }
+.asset-grid button:hover { border-color: var(--c-brand); }
+.asset-grid img { width: 100%; height: 100%; object-fit: cover; display: block; }

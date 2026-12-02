@@ -135,6 +135,13 @@ export interface Frame {
   transition: Transition;
 }
 
+/** Image de la bibliothèque d'une présentation (images importées, pages de PDF). */
+export interface Asset {
+  id: string;
+  src: string;
+  label: string;
+}
+
 export interface Deck {
   id: string;
   version: 2;
@@ -145,6 +152,8 @@ export interface Deck {
   /** Ordre de visite (identifiants de frames, répétitions permises). */
   path: string[];
   canvas: { elements: Elem[] };
+  /** Bibliothèque d'images (import). */
+  assets?: Asset[];
   createdAt: number;
   updatedAt: number;
 }
