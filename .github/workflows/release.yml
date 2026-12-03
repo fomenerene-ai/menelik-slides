@@ -1,18 +1,22 @@
 # Installeurs de bureau (Windows, macOS, Linux) et APK Android.
-# Une étiquette vX.Y.Z (égale à la version de package.json) publie une version GitHub,
-# lue ensuite par les mises à jour automatiques. Lancement manuel : fichiers en artefacts seulement.
+# Une étiquette vX.Y.Z (égale à la version de package.json), poussée ou créée en publiant
+# une version depuis GitHub, remplit la version GitHub lue par les mises à jour automatiques.
+# Lancement manuel : fichiers en artefacts seulement.
 name: Applications
 
 on:
   push:
     tags: ['v*']
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: write
 
-env:
-  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   desktop:
@@ -36,9 +40,8 @@ jobs:
       - run: npm run build
       - run: npm run electron:build
       - name: Installeurs
-        run: npx electron-builder --publish ${{ env.PUBLISH }}
+        run: npx electron-builder --publish never
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - uses: actions/upload-artifact@v4
         with:
@@ -50,10 +53,34 @@ jobs:
             release/*.zip
             release/*.AppImage
             release/*.deb
+            release/*.blockmap
             release/latest*.yml
 
-  android:
+  # Une seule tâche publie : pas de course entre les trois systèmes.
+  release:
     needs: desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bureau-*
+          merge-multiple: true
+          path: files
+      - name: Version GitHub
+        run: |
+          ls -la files
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Menelik Slides ${GITHUB_REF_NAME#v}" \
+            --notes "Installeurs pour Windows, macOS et Linux, et APK Android. Les mises à jour s’installent ensuite automatiquement."
+          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+
+  android:
+    needs: [desktop, release]
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.release.result != 'failure' }}
     runs-on: ubuntu-latest
     env:
       HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
@@ -105,6 +132,7 @@ jobs:
         run: gh release upload "$GITHUB_REF_NAME" out/*.apk --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
       - name: Clé de signature manquante
         if: startsWith(github.ref, 'refs/tags/v') && env.HAS_KEY != 'true'
         run: |
