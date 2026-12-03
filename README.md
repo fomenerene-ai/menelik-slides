@@ -46,7 +46,8 @@ où la caméra zoome d’une idée à l’autre.
    La clé reste dans le navigateur et n’est envoyée qu’à `api.anthropic.com`. Facultatif : une clé Unsplash
    (Access Key, unsplash.com/developers) et une clé OpenAI pour les images, chacune envoyée seulement à son service.
 2. **Générer avec l’IA**, **Importer** un fichier ou une page web, partir d’un **modèle** ou d’une **page blanche**.
-3. Vue **Frame** pour composer, vue **Toile** pour organiser le parcours. Puis **Présenter** ou **Exporter**.
+3. La présentation s’ouvre sur la **Toile** : organise le parcours, double-clique sur une frame pour y zoomer
+   et la composer (vue **Frame**), Échap pour ressortir. Puis **Présenter** ou **Exporter**.
 
 Installer sur tablette : ouvrir l’adresse dans Chrome, menu ⋮, **Installer l’application**.
 
@@ -60,6 +61,8 @@ Installer sur tablette : ouvrir l’adresse dans Chrome, menu ⋮, **Installer l
 | Suppr | Supprimer la sélection |
 | Page préc., Page suiv. | Frame précédente, suivante |
 | Toile : glisser le fond, Ctrl + molette, pincement | Se déplacer, zoomer |
+| Toile : double-clic sur une frame | Zoomer dedans pour l’éditer |
+| Échap (vue Frame, rien de sélectionné) | Ressortir sur la toile |
 
 | Présentation | Action |
 | --- | --- |

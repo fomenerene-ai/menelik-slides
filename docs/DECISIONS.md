@@ -109,3 +109,21 @@ transformations disponibles à l’import et dans l’éditeur, sur toute la pr�
   dans la présentation (`deck.rehearsal`). La console s’en sert ensuite pour indiquer l’avance ou le retard.
 - **Correctif** : la touche Échap ne fermait pas certains dialogues (écouteur remplacé pendant l’événement) ;
   un sélecteur zustand `?? []` provoquait une boucle de rendu dans « Ajouter une image ».
+
+## Refonte de l’interface : sombre pro, toile au centre (3 décembre 2026)
+
+- **Système visuel** : un seul thème sombre (fond #0C0D11, panneaux #15161C, accent violet #7C6CFF, dégradé
+  violet vers rose pour les actions phares). Les frames restent dans les couleurs de leur thème : l’interface
+  s’efface derrière le contenu. Polices Inter (interface) et Sora (titres), déjà embarquées. Pas de mode clair :
+  un seul jeu de jetons, plus simple à tenir cohérent.
+- **Toile au centre** : une présentation de plusieurs frames s’ouvre sur la toile. Double-clic sur une frame,
+  sur son numéro ou dans le parcours : la caméra zoome dessus puis bascule en vue Frame. Échap (sans sélection)
+  ou l’onglet Toile ressort en zoom arrière jusqu’à la vue précédente, mémorisée par présentation.
+  Vol de caméra en échelle logarithmique (zoom perçu régulier), désactivé si « réduire les animations ».
+- **Panneaux repliables** : parcours à gauche, inspecteur à droite, chacun masquable (choix gardé dans
+  `localStorage`). Barres d’outils flottantes en verre dépoli au-dessus de la scène.
+- **Parcours visible** : le rail montre les frames numérotées avec leur titre, réordonnables par glisser-déposer,
+  dans les deux vues. Sur la toile, un clic dans le rail fait voler la caméra vers la frame.
+- **Accueil vitrine** : grande accroche, trois actions, puis « Mes présentations » en grandes cartes ; le survol
+  feuillette le parcours (aperçu animé), dates relatives, menu ⋯. Modèles feuilletables de la même façon.
+- Aucune nouvelle dépendance.

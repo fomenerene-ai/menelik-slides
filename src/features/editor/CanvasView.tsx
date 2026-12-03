@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
 import { frameBox, frameCenter, frameHeight, newElem, newFrame, type Deck, type Elem, type Frame } from '../../core/model';
 import { addFrame, mapElems, patchElems } from '../../core/ops';
 import { arrange, ARRANGEMENT_LABELS, bounds, type Arrangement } from '../../core/arrange';
@@ -20,6 +20,21 @@ interface Cam {
 const MIN_Z = 0.01;
 const MAX_Z = 4;
 
+// Rendu des frames inchangé pendant les mouvements de caméra (évite de recalculer chaque frame à chaque image).
+const StillFrame = memo(FrameView);
+
+/** Dernière caméra de chaque présentation, retrouvée en revenant sur la toile. */
+const memory = new Map<string, Cam>();
+
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/** Caméra qui cadre une frame (fill : proportion de l'écran occupée). */
+export function frameCam(f: Frame, w: number, h: number, fill = 0.9): Cam {
+  const ctr = frameCenter(f);
+  const z = Math.min((w * fill) / f.w, (h * fill) / frameHeight(f));
+  return { cx: ctr.x, cy: ctr.y, z: Math.max(MIN_Z, Math.min(MAX_Z, z)) };
+}
+
 export function fitCam(frames: Frame[], w: number, h: number, pad = 0.86): Cam {
   if (!frames.length) return { cx: 640, cy: 360, z: 0.4 };
   const b = bounds(frames);
@@ -38,6 +53,49 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
   const [gallery, setGallery] = useState(false);
   const [showPath, setShowPath] = useState(true);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const camTarget = useStore((s) => s.camTarget);
+  const camRef = useRef<Cam | null>(null);
+  const anim = useRef(0);
+  camRef.current = cam;
+
+  /** Vol de caméra (zoom logarithmique), annulé par toute interaction. */
+  const flyTo = useCallback((target: Cam, dur = 650, done?: () => void) => {
+    cancelAnimationFrame(anim.current);
+    const from = camRef.current;
+    if (!from || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      setCam(target);
+      done?.();
+      return;
+    }
+    const la = Math.log(from.z);
+    const lb = Math.log(target.z);
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / dur);
+      const e = easeInOut(t);
+      setCam({ cx: from.cx + (target.cx - from.cx) * e, cy: from.cy + (target.cy - from.cy) * e, z: Math.exp(la + (lb - la) * e) });
+      if (t < 1) anim.current = requestAnimationFrame(step);
+      else done?.();
+    };
+    anim.current = requestAnimationFrame(step);
+  }, []);
+  const stop = () => cancelAnimationFrame(anim.current);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(anim.current);
+      if (camRef.current) memory.set(deck.id, camRef.current);
+    },
+    [deck.id],
+  );
+
+  /** Zoom jusqu'à la frame, puis ouverture en vue Frame. */
+  const enter = useCallback(
+    (f: Frame) => {
+      setFrame(f.id);
+      flyTo(frameCam(f, size.w, size.h, 0.94), 520, () => setView('slide'));
+    },
+    [flyTo, setFrame, setView, size.w, size.h],
+  );
 
   useLayoutEffect(() => {
     const el = hostRef.current;
@@ -49,10 +107,29 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
     return () => ro.disconnect();
   }, []);
 
-  const fit = useCallback(() => setCam(fitCam(deck.frames, size.w, size.h)), [deck.frames, size.w, size.h]);
+  const fit = useCallback(() => flyTo(fitCam(deck.frames, size.w, size.h)), [deck.frames, size.w, size.h, flyTo]);
+  // Ouverture : caméra mémorisée, ou zoom arrière depuis la frame qu'on vient de quitter.
   useEffect(() => {
-    if (!cam && size.w > 10) fit();
-  }, [cam, size.w, fit]);
+    if (cam || size.w <= 10) return;
+    const saved = memory.get(deck.id) ?? fitCam(deck.frames, size.w, size.h);
+    const back = useStore.getState().backFrom;
+    const f = back ? deck.frames.find((x) => x.id === back) : undefined;
+    if (f) {
+      setCam(frameCam(f, size.w, size.h, 0.94));
+      requestAnimationFrame(() => flyTo(saved, 620));
+    } else setCam(saved);
+  }, [cam, size.w, size.h, deck.id, deck.frames, flyTo]);
+
+  // Demandes venues du panneau Parcours : voler vers la frame, l'ouvrir si demandé.
+  const lastSeq = useRef(camTarget?.seq ?? 0);
+  useEffect(() => {
+    if (!camTarget || camTarget.seq === lastSeq.current || !cam) return;
+    lastSeq.current = camTarget.seq;
+    const f = deck.frames.find((x) => x.id === camTarget.id);
+    if (!f) return;
+    if (camTarget.enter) enter(f);
+    else flyTo(frameCam(f, size.w, size.h, 0.62), 600);
+  }, [camTarget, cam, deck.frames, enter, flyTo, size.w, size.h]);
 
   const c = cam ?? { cx: 640, cy: 360, z: 0.3 };
   const tx = size.w / 2 - c.cx * c.z;
@@ -65,6 +142,7 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
   };
 
   const zoomAt = (clientX: number, clientY: number, factor: number) => {
+    stop();
     setCam((cur) => {
       const k = cur ?? c;
       const r = hostRef.current?.getBoundingClientRect();
@@ -85,7 +163,10 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.01));
       else if (e.deltaMode === 1) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.1));
-      else setCam((k) => (k ? { ...k, cx: k.cx + e.deltaX / k.z, cy: k.cy + e.deltaY / k.z } : k));
+      else {
+        stop();
+        setCam((k) => (k ? { ...k, cx: k.cx + e.deltaX / k.z, cy: k.cy + e.deltaY / k.z } : k));
+      }
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
@@ -93,6 +174,7 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
 
   // Pan au glisser sur le fond, pincement à deux doigts.
   const onBgDown = (e: RPointerEvent<HTMLDivElement>) => {
+    stop();
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.current.size === 2) return;
     select({ kind: 'none' });
@@ -194,7 +276,7 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
   const doArrange = (m: Arrangement) => {
     const next = arrange(deck, m);
     update(() => next);
-    setCam(fitCam(next.frames, size.w, size.h));
+    flyTo(fitCam(next.frames, size.w, size.h), 800);
   };
 
   // Parcours : segments entre centres successifs.
@@ -227,13 +309,10 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
               className={`cv-frame ${on ? 'sel' : ''} ${f.shape === 'circle' ? 'round' : ''} ${f.shape === 'invisible' ? 'inv' : ''} ${n < 0 ? 'off-path' : ''}`}
               style={{ left: f.x, top: f.y, width: f.w, height: h, transform: f.rot ? `rotate(${f.rot}deg)` : undefined, ['--inv' as string]: inv }}
               onPointerDown={onFrameDown(f)}
-              onDoubleClick={() => {
-                setFrame(f.id);
-                setView('slide');
-              }}
+              onDoubleClick={() => enter(f)}
             >
               <div style={{ width: b.w, height: b.h, transform: `scale(${k})`, transformOrigin: '0 0' }}>
-                <FrameView frame={f} theme={theme} thumb showInvisible />
+                <StillFrame frame={f} theme={theme} thumb showInvisible />
               </div>
               {on && selFrames.length === 1 && (
                 <>
@@ -271,10 +350,8 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
               className="cv-badge"
               style={{ left: p.f.x, top: p.f.y, transform: `translate(-40%, -40%) scale(${inv})`, background: theme.colors.accent }}
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => {
-                setFrame(p.f.id);
-                select({ kind: 'frames', ids: [p.f.id] });
-              }}
+              onClick={() => useStore.getState().focusFrame(p.f.id)}
+              onDoubleClick={() => enter(p.f)}
               title={`Étape ${i + 1}`}
             >
               {i + 1}
@@ -332,7 +409,7 @@ export function CanvasView({ deck, theme }: { deck: Deck; theme: Theme }) {
           <Icon name="Maximize" size={16} />
         </button>
       </div>
-      <div className="cv-hint">Glisse le fond pour te déplacer · Ctrl + molette ou pincement pour zoomer · Double-clic sur une frame pour l’éditer</div>
+      <div className="cv-hint">Glisse le fond pour te déplacer · Ctrl + molette ou pincement pour zoomer · Double-clic sur une frame pour y entrer</div>
 
       {gallery && (
         <FrameGallery

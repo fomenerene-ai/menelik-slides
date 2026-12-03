@@ -25,6 +25,16 @@ function isTyping(t: EventTarget | null): boolean {
   return !!el && (!!el.closest('input, textarea, select') || el.isContentEditable);
 }
 
+const PANELS_KEY = 'menelik-slides:panels';
+function readPanels(): { rail: boolean; insp: boolean } {
+  try {
+    const v = JSON.parse(localStorage.getItem(PANELS_KEY) ?? '{}') as { rail?: unknown; insp?: unknown };
+    return { rail: v.rail !== false, insp: v.insp !== false };
+  } catch {
+    return { rail: true, insp: true };
+  }
+}
+
 export function Editor() {
   const deck = useStore((s) => s.deck);
   const frameId = useStore((s) => s.frameId);
@@ -37,6 +47,19 @@ export function Editor() {
   const logo = useLogo(deck?.themeId);
   const [menu, setMenu] = useState(false);
   const [playMenu, setPlayMenu] = useState(false);
+  const [panels, setPanels] = useState(readPanels);
+  const railOpen = panels.rail;
+  const inspOpen = panels.insp;
+  const togglePanel = (k: 'rail' | 'insp') =>
+    setPanels((p) => {
+      const n = { ...p, [k]: !p[k] };
+      try {
+        localStorage.setItem(PANELS_KEY, JSON.stringify(n));
+      } catch {
+        // stockage indisponible
+      }
+      return n;
+    });
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [printing, setPrinting] = useState(false);
@@ -62,7 +85,11 @@ export function Editor() {
         return;
       }
       const sel = st.sel;
-      if (e.key === 'Escape') return st.select({ kind: 'none' });
+      if (e.key === 'Escape') {
+        // Échap sans sélection, en vue Frame : on ressort sur la toile (zoom arrière).
+        if (st.sel.kind === 'none' && st.view === 'slide' && (st.deck?.frames.length ?? 0) > 1 && !document.querySelector('.modal-bg')) return st.setView('canvas');
+        return st.select({ kind: 'none' });
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         if (sel.kind === 'elems') st.update((d) => mapElems(d, sel.frameId, (els) => els.filter((x) => !sel.ids.includes(x.id))));
         else if (sel.kind === 'block') st.update((d) => removeBlock(d, sel.frameId, sel.blockId));
@@ -154,22 +181,31 @@ export function Editor() {
   return (
     <div className="editor">
       <header className="top">
-        <button className="ib" onClick={() => go({ name: 'home' })} title="Mes présentations" aria-label="Mes présentations">
-          <Icon name="House" size={20} />
+        <button className="logo-btn" onClick={() => go({ name: 'home' })} title="Mes présentations" aria-label="Mes présentations">
+          <span className="logo-mark">M</span>
         </button>
         <input className="title-in" value={deck.title} aria-label="Titre de la présentation" onChange={(e) => update((d) => ({ ...d, title: e.target.value }), { coalesce: 'title' })} />
         <IconBtn icon="Undo2" label="Annuler (Ctrl+Z)" onClick={undo} disabled={!canUndo} />
         <IconBtn icon="Redo2" label="Rétablir (Ctrl+Maj+Z)" onClick={redo} disabled={!canRedo} />
         <div className="grow" />
         <div className="view-switch" role="tablist" aria-label="Vue">
-          <button role="tab" aria-selected={view === 'slide'} className={view === 'slide' ? 'on' : ''} onClick={() => setView('slide')}>
-            <Icon name="RectangleHorizontal" size={17} /> <span>Frame</span>
-          </button>
-          <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'on' : ''} onClick={() => setView('canvas')}>
+          <button role="tab" aria-selected={view === 'canvas'} className={view === 'canvas' ? 'on' : ''} onClick={() => view !== 'canvas' && setView('canvas')}>
             <Icon name="Map" size={17} /> <span>Toile</span>
+          </button>
+          <button
+            role="tab"
+            aria-selected={view === 'slide'}
+            className={view === 'slide' ? 'on' : ''}
+            onClick={() => (view === 'canvas' && frame ? useStore.getState().focusFrame(frame.id, true) : setView('slide'))}
+            title={frame ? `Entrer dans la frame ${page >= 0 ? page + 1 : ''}` : undefined}
+          >
+            <Icon name="RectangleHorizontal" size={17} /> <span>Frame{view === 'slide' && page >= 0 ? ` ${page + 1}` : ''}</span>
           </button>
         </div>
         <div className="grow" />
+        <IconBtn icon="PanelLeft" label={railOpen ? 'Masquer le parcours' : 'Afficher le parcours'} onClick={() => togglePanel('rail')} active={railOpen} />
+        <IconBtn icon="PanelRight" label={inspOpen ? 'Masquer le panneau' : 'Afficher le panneau'} onClick={() => togglePanel('insp')} active={inspOpen} />
+        <span className="top-sep" />
         <button className="btn ghost" onClick={() => setFilling(true)} title="Remplir les emplacements d’images vides">
           <Icon name="Images" size={18} /> <span className="hide-narrow">Images</span>
           {holes > 0 && <span className="badge">{holes}</span>}
@@ -251,9 +287,9 @@ export function Editor() {
           {err && <IconBtn icon="X" label="Fermer" onClick={() => setErr('')} />}
         </div>
       )}
-      <div className={`ed-main view-${view}`}>
-        {view === 'slide' && <FrameRail deck={deck} theme={theme} />}
-        <main className="ed-center">
+      <div className={`ed-main view-${view} ${railOpen ? '' : 'no-rail'} ${inspOpen ? '' : 'no-insp'}`}>
+        <FrameRail deck={deck} theme={theme} />
+        <main className={`ed-center center-${view}`} key={view}>
           {view === 'slide' && frame ? (
             <SlideStage key={frame.id} frame={frame} theme={theme} footer={deck.footer ?? settings.footer} page={page >= 0 ? page + 1 : undefined} logo={logo} />
           ) : (

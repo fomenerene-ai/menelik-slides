@@ -7,12 +7,16 @@ import { ScaledFrame } from '../../ui/FrameView';
 import { Icon } from '../../ui/blocks';
 import { FrameGallery } from './pickers';
 
-const W = 168;
+const W = 164;
 
 /** Liste des frames dans l'ordre du parcours, réordonnable par glisser-déposer. */
 export function FrameRail({ deck, theme }: { deck: Deck; theme: Theme }) {
   const frameId = useStore((s) => s.frameId);
-  const { update, setFrame } = useStore.getState();
+  const view = useStore((s) => s.view);
+  const { update, setFrame, focusFrame } = useStore.getState();
+  // Sur la toile, un clic fait voler la caméra vers la frame, un double-clic y entre.
+  const pick = (id: string) => (view === 'canvas' ? focusFrame(id) : setFrame(id));
+  const open = (id: string) => view === 'canvas' && focusFrame(id, true);
   const [gallery, setGallery] = useState(false);
   const [drag, setDrag] = useState<number | null>(null);
   const [over, setOver] = useState<number | null>(null);
@@ -31,9 +35,14 @@ export function FrameRail({ deck, theme }: { deck: Deck; theme: Theme }) {
 
   return (
     <nav className="rail" ref={ref} aria-label="Frames">
-      <button className="btn primary sm wide" onClick={() => setGallery(true)}>
-        <Icon name="Plus" size={16} /> Frame
-      </button>
+      <div className="rail-head">
+        <b>Parcours</b>
+        <span className="muted small">{inPath.length} étape{inPath.length > 1 ? 's' : ''}</span>
+        <div className="grow" />
+        <button className="ib" onClick={() => setGallery(true)} title="Ajouter une frame" aria-label="Ajouter une frame">
+          <Icon name="Plus" size={18} />
+        </button>
+      </div>
       {inPath.map((f, i) => (
         <div
           key={`${f.id}-${i}`}
@@ -52,11 +61,15 @@ export function FrameRail({ deck, theme }: { deck: Deck; theme: Theme }) {
             setOver(null);
           }}
           onDrop={() => drop(i)}
-          onClick={() => setFrame(f.id)}
+          onClick={() => pick(f.id)}
+          onDoubleClick={() => open(f.id)}
           title={frameLabel(f)}
         >
           <span className="rail-n">{i + 1}</span>
-          <ScaledFrame width={f.shape === 'circle' ? W * 0.5625 : W} frame={f} theme={theme} thumb showInvisible />
+          <div className="rail-body">
+            <ScaledFrame width={f.shape === 'circle' ? W * 0.5625 : W} frame={f} theme={theme} thumb showInvisible />
+            <span className="rail-t">{frameLabel(f) || 'Sans titre'}</span>
+          </div>
           <div className="rail-actions" onClick={(e) => e.stopPropagation()}>
             <button className="ib" title="Monter" aria-label="Monter" disabled={i === 0} onClick={() => update((d) => movePath(d, i, i - 1))}>
               <Icon name="ChevronUp" size={15} />
@@ -86,8 +99,12 @@ export function FrameRail({ deck, theme }: { deck: Deck; theme: Theme }) {
       ))}
       {outside.length > 0 && <div className="rail-sep">Hors parcours</div>}
       {outside.map((f) => (
-        <div key={f.id} className={`rail-item off ${f.id === frameId ? 'on' : ''}`} onClick={() => setFrame(f.id)} title={frameLabel(f)}>
-          <ScaledFrame width={f.shape === 'circle' ? W * 0.5625 : W} frame={f} theme={theme} thumb showInvisible />
+        <div key={f.id} className={`rail-item off ${f.id === frameId ? 'on' : ''}`} onClick={() => pick(f.id)} onDoubleClick={() => open(f.id)} title={frameLabel(f)}>
+          <span className="rail-n">·</span>
+          <div className="rail-body">
+            <ScaledFrame width={f.shape === 'circle' ? W * 0.5625 : W} frame={f} theme={theme} thumb showInvisible />
+            <span className="rail-t">{frameLabel(f) || 'Sans titre'}</span>
+          </div>
         </div>
       ))}
       {gallery && (

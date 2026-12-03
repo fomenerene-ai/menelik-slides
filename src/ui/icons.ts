@@ -201,6 +201,9 @@ import {
   Pause,
   RotateCcw,
   MonitorUp,
+  PanelLeft,
+  PanelRight,
+  EllipsisVertical,
 } from 'lucide-react';
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -560,4 +563,7 @@ export const UI_ICONS: Record<string, LucideIcon> = {
   Pause,
   RotateCcw,
   MonitorUp,
+  PanelLeft,
+  PanelRight,
+  EllipsisVertical,
 };

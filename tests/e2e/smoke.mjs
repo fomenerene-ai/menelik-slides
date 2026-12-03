@@ -87,6 +87,11 @@ try {
   await page.getByRole('button', { name: 'Retour' }).click();
   await page.screenshot({ path: OUT + '1-home.png' });
 
+  const toFrame = async () => {
+    await page.getByRole('tab', { name: /^Frame/ }).click();
+    await page.locator('.stage .stage-frame').waitFor();
+  };
+
   // Génération IA (simulée)
   await page.getByRole('button', { name: /Générer avec l’IA/ }).click();
   await page.getByPlaceholder(/Impact de l’IA/).fill('Transition énergétique en Afrique');
@@ -98,6 +103,10 @@ try {
   assert.equal(apiBody.fallbacks, 'default');
   assert.equal(apiBody.output_config.format.type, 'json_schema');
   assert.equal(await page.locator('.rail-item').count(), 5);
+  // Un deck de plusieurs frames s'ouvre sur la toile ; on entre dans la frame courante.
+  await page.locator('.canvas .cv-frame').first().waitFor();
+  await page.screenshot({ path: OUT + '3-canvas-first.png' });
+  await toFrame();
   await page.screenshot({ path: OUT + '3-editor.png' });
 
   // Édition : insertion d'un bloc, sélection, annulation
@@ -246,6 +255,7 @@ try {
   await page.getByRole('button', { name: 'Ouvrir tel quel' }).click();
   await page.getByLabel('Titre de la présentation').waitFor();
   assert.equal(await page.locator('.rail-item').count(), 5);
+  await toFrame();
   assert.ok((await page.locator('.stage').innerText()).includes('La transition énergétique en Afrique'));
 
   // Import d'un PDF paysage (texte + pages en images), puis refonte visuelle avec aperçu
@@ -269,6 +279,7 @@ try {
   await page.screenshot({ path: OUT + '11-transform-preview.png' });
   await page.getByRole('button', { name: 'Appliquer' }).click();
   await page.getByLabel('Titre de la présentation').waitFor();
+  await toFrame();
   assert.ok((await page.locator('.stage').innerText()).includes('Refonte réussie'));
   assert.equal(calls.filter((c) => c === 'frame').length, 3);
 
@@ -300,6 +311,7 @@ try {
   await page.getByRole('button', { name: 'Ouvrir tel quel' }).click();
   await page.getByLabel('Titre de la présentation').waitFor();
   assert.ok((await page.locator('.rail-item').count()) >= 3);
+  await toFrame();
 
   // Remplir les images : photos Unsplash, illustration Claude, image OpenAI (services simulés)
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');

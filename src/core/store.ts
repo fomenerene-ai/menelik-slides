@@ -35,9 +35,14 @@ interface State {
   past: Deck[];
   future: Deck[];
   clipboard: { elems: Elem[] } | null;
+  /** Demande à la toile de voler vers une frame (enter : puis l'ouvrir en vue Frame). */
+  camTarget: { id: string; enter: boolean; seq: number } | null;
+  /** Frame d'où l'on revient quand la toile s'ouvre (zoom arrière animé). */
+  backFrom: string | null;
   go: (r: Route) => void;
   setSettings: (patch: Partial<Settings>) => void;
-  openDeck: (d: Deck) => void;
+  openDeck: (d: Deck, view?: View) => void;
+  focusFrame: (id: string, enter?: boolean) => void;
   update: (fn: (d: Deck) => Deck, opts?: { coalesce?: string }) => void;
   setFrame: (id: string | null) => void;
   select: (s: Selection) => void;
@@ -86,13 +91,17 @@ export const useStore = create<State>((set, get) => ({
   past: [],
   future: [],
   clipboard: null,
+  camTarget: null,
+  backFrom: null,
   go: (route) => set({ route }),
   setSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
     storeSettings(settings);
     set({ settings });
   },
-  openDeck: (deck) => set({ deck, frameId: deck.path[0] ?? deck.frames[0]?.id ?? null, sel: { kind: 'none' }, past: [], future: [] }),
+  // La toile est l'écran principal ; une présentation d'une seule frame s'ouvre directement dessus.
+  openDeck: (deck, view) => set({ deck, frameId: deck.path[0] ?? deck.frames[0]?.id ?? null, sel: { kind: 'none' }, past: [], future: [], view: view ?? (deck.frames.length > 1 ? 'canvas' : 'slide'), backFrom: null, camTarget: null }),
+  focusFrame: (id, enter = false) => set((s) => ({ frameId: id, sel: { kind: 'frames', ids: [id] }, camTarget: { id, enter, seq: (s.camTarget?.seq ?? 0) + 1 } })),
   update: (fn, opts) => {
     const cur = get().deck;
     if (!cur) return;
@@ -108,7 +117,7 @@ export const useStore = create<State>((set, get) => ({
   },
   setFrame: (frameId) => set({ frameId, sel: { kind: 'none' } }),
   select: (sel) => set({ sel }),
-  setView: (view) => set({ view, sel: { kind: 'none' } }),
+  setView: (view) => set((s) => ({ view, sel: { kind: 'none' }, backFrom: view === 'canvas' && s.view === 'slide' ? s.frameId : null })),
   undo: () => {
     const { past, deck, future } = get();
     const prev = past[past.length - 1];
