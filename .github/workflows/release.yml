@@ -105,3 +105,8 @@ jobs:
         run: gh release upload "$GITHUB_REF_NAME" out/*.apk --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Clé de signature manquante
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_KEY != 'true'
+        run: |
+          echo "::error::Secrets de signature Android absents : APK de test seulement, non publié. Ajoute les secrets puis relance cette tâche."
+          exit 1
