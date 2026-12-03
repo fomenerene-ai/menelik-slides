@@ -257,3 +257,9 @@
 .scaled.round { border-radius: 50%; }
 .scaled > div { position: absolute; left: 0; top: 0; }
 .fv.thumb * { pointer-events: none !important; }
+
+/* Mention du photographe */
+.fv-credit { position: absolute; right: .6em; bottom: .5em; z-index: 2; font-size: 11px; line-height: 1.2; padding: 3px 7px; border-radius: 4px; background: rgba(0,0,0,.45); color: #fff; text-decoration: none; max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fv-media .fv-credit { z-index: 1; }
+.bk-image { position: relative; }
+.ph-idea { max-width: 80%; font-size: 14px; font-weight: 400; opacity: .8; text-align: center; line-height: 1.35; }

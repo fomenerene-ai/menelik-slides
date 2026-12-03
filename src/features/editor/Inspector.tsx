@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BLOCK_LABELS, frameLabel, uid, type Block, type Deck, type Elem, type Frame, type ShapeKind } from '../../core/model';
-import { mapBlock, mapElems, mapFrame, patchElems, reorderElems, removeFrame, duplicateFrame } from '../../core/ops';
+import { mapBlock, mapElems, mapFrame, patchElems, reorderElems, removeFrame, duplicateFrame, withImage, withMedia } from '../../core/ops';
 import { useStore } from '../../core/store';
 import { getTheme, THEME_IDS, type Theme } from '../../core/themes';
 import { Icon } from '../../ui/blocks';
@@ -157,9 +157,11 @@ function FrameProps({ deck, f, theme }: { deck: Deck; f: Frame; theme: Theme }) 
       </div>
       {img && (
         <ImageDialog
+          idea={f.mediaIdea ?? ''}
+          ratio={f.layout === 'split' ? 'portrait' : 'landscape'}
           onClose={() => setImg(false)}
-          onPick={(media) => {
-            set({ media });
+          onPick={(p) => {
+            update((d) => mapFrame(d, f.id, (x) => withMedia(x, p)));
             setImg(false);
           }}
         />
@@ -197,9 +199,10 @@ function BlockPanel({ deck, frameId, blockId }: { deck: Deck; frameId: string; b
       <BlockProps b={b} set={set} deck={deck} onPickImage={() => setImg(true)} />
       {img && (
         <ImageDialog
+          idea={b.type === 'image' && b.caption && b.caption === b.alt ? b.caption : ''}
           onClose={() => setImg(false)}
-          onPick={(src) => {
-            set((x) => (x.type === 'image' ? { ...x, src } : x));
+          onPick={(p) => {
+            set((x) => withImage(x, p));
             setImg(false);
           }}
         />
@@ -356,8 +359,8 @@ function ElemPanel({ deck, frameId, ids, theme }: { deck: Deck; frameId: string 
       {dlg === 'image' && (
         <ImageDialog
           onClose={() => setDlg(null)}
-          onPick={(src) => {
-            set({ src });
+          onPick={(p) => {
+            set({ src: p.src });
             setDlg(null);
           }}
         />

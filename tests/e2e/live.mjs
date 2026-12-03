@@ -48,6 +48,32 @@ try {
   await guest.getByText('Raté').waitFor({ timeout: 10000 });
   await host.screenshot({ path: OUT + 'live-host.png' });
   await guest.screenshot({ path: OUT + 'live-guest.png' });
+
+  // Télécommande : le téléphone pilote la présentation, mauvais jeton refusé
+  await host.mouse.move(500, 420);
+  await host.getByRole('button', { name: /Télécommande/ }).click();
+  const qr = host.getByAltText('QR code de la télécommande');
+  await qr.waitFor({ timeout: 20000 });
+  const remoteUrl = await qr.getAttribute('data-url');
+  assert.ok(remoteUrl?.includes('#/remote/'));
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const bad = await phoneCtx.newPage();
+  await bad.goto(remoteUrl.replace(/\/[\w-]+$/, '/mauvaisjeton'));
+  await bad.getByText(/Lien refusé/).waitFor({ timeout: 20000 });
+  const phone = await phoneCtx.newPage();
+  await phone.goto(remoteUrl);
+  await phone.getByText('Maintenant').waitFor({ timeout: 20000 });
+  await host.getByRole('dialog', { name: 'Télécommande' }).waitFor({ state: 'detached', timeout: 5000 });
+  // Présentation d'une seule frame : la vue d'ensemble sert de témoin de navigation.
+  await phone.getByRole('button', { name: /Vue d’ensemble/ }).click();
+  await host.waitForFunction(() => !document.querySelector('.pv-frame.cur'), null, { timeout: 10000 });
+  await phone.getByRole('button', { name: 'Suivant' }).click();
+  await host.locator('.pv-frame.cur').waitFor({ timeout: 10000 });
+  await phone.getByRole('button', { name: /Écran noir/ }).click();
+  await host.locator('.blackout').waitFor({ timeout: 10000 });
+  await phone.getByRole('button', { name: /Rallumer/ }).waitFor();
+  await phone.screenshot({ path: OUT + 'live-remote.png' });
+  console.log('REMOTE OK');
   console.log('LIVE OK');
 } catch (e) {
   failed = true;

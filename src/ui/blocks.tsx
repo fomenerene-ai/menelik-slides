@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { Block, BlockOf, CardItem } from '../core/model';
+import type { Block, BlockOf, CardItem, Credit } from '../core/model';
 import type { Theme, ThemeColors } from '../core/themes';
 import { mix } from '../core/themes';
 import { Chart, fmtNum } from './Chart';
@@ -163,7 +163,7 @@ export function BlockView({ b, ctx }: { b: Block; ctx: BlockCtx }): ReactNode {
     case 'chart':
       return (
         <div className={`bk-chart ${vis(ctx, 0)}`} data-step={step(ctx, 0)} data-x="chart" data-chart={JSON.stringify(b.chart)}>
-          <Chart chart={b.chart} palette={theme.chart} text={c.text} muted={c.muted} grid={c.line} font={theme.fonts.body} />
+          <Chart chart={b.chart} palette={theme.chart} text={c.text} muted={c.muted} grid={c.line} font="var(--bfont)" />
         </div>
       );
     case 'timeline':
@@ -210,7 +210,10 @@ export function BlockView({ b, ctx }: { b: Block; ctx: BlockCtx }): ReactNode {
       return (
         <figure className={`bk-image fit-${b.fit} ${vis(ctx, 0)}`} data-step={step(ctx, 0)}>
           {b.src ? (
-            <img src={b.src} alt={b.alt ?? b.caption ?? ''} data-x="image" data-fit={b.fit} draggable={false} />
+            <>
+              <img src={b.src} alt={b.alt ?? b.caption ?? ''} data-x="image" data-fit={b.fit} draggable={false} />
+              {b.credit && <CreditTag c={b.credit} />}
+            </>
           ) : (
             <div className="bk-ph" onClick={ctx.edit ? () => ctx.edit?.pickImage(b.id) : undefined}>
               <Icon name="Image" size={48} />
@@ -482,5 +485,14 @@ function QuizView({ b, ctx }: { b: BlockOf<'quiz'> | BlockOf<'poll'>; ctx: Block
         </div>
       )}
     </div>
+  );
+}
+
+/** Mention du photographe (obligatoire pour Unsplash). */
+export function CreditTag({ c }: { c: Credit }) {
+  return (
+    <a className="fv-credit" data-x="text" href={c.url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>
+      Photo : {c.name}, {c.source}
+    </a>
   );
 }

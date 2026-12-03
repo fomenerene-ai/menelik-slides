@@ -6,10 +6,27 @@ import { Editor } from './features/editor/Editor';
 import { Present } from './features/present/Present';
 import { SettingsPage } from './features/settings/Settings';
 import { Audience } from './features/audience/Audience';
+import { Remote } from './features/remote/Remote';
+import { getDeck } from './core/db';
 
 function routeFromHash() {
   const m = location.hash.match(/^#\/join\/([\w-]+)$/);
-  return m?.[1] ? { name: 'join' as const, peerId: m[1] } : null;
+  if (m?.[1]) return { name: 'join' as const, peerId: m[1] };
+  const r = location.hash.match(/^#\/remote\/([\w-]+)\/([\w-]+)$/);
+  if (r?.[1] && r[2]) return { name: 'remote' as const, peerId: r[1], token: r[2] };
+  return null;
+}
+
+/** Fenêtre du public ouverte par la console : charge la présentation enregistrée. */
+async function openScreen(): Promise<boolean> {
+  const m = location.hash.match(/^#\/screen\/([\w-]+)\/(\d+)$/);
+  if (!m?.[1]) return false;
+  const deck = await getDeck(m[1]);
+  if (!deck) return false;
+  const { openDeck, go } = useStore.getState();
+  openDeck(deck);
+  go({ name: 'present', deckId: deck.id, start: Number(m[2] ?? 0), mode: 'audience' });
+  return true;
 }
 
 export function App() {
@@ -20,6 +37,7 @@ export function App() {
     const apply = () => {
       const r = routeFromHash();
       if (r) go(r);
+      else void openScreen();
     };
     apply();
     window.addEventListener('hashchange', apply);
@@ -34,10 +52,12 @@ export function App() {
     case 'editor':
       return <Editor />;
     case 'present':
-      return <Present start={route.start} />;
+      return <Present key={route.mode ?? 'normal'} start={route.start} mode={route.mode} />;
     case 'settings':
       return <SettingsPage />;
     case 'join':
       return <Audience peerId={route.peerId} />;
+    case 'remote':
+      return <Remote peerId={route.peerId} token={route.token} />;
   }
 }

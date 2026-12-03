@@ -1,9 +1,19 @@
 import Dexie, { type Table } from 'dexie';
-import type { Deck } from './model';
+import type { Credit, Deck } from './model';
+
+/** Image de la bibliothèque personnelle, partagée entre toutes les présentations. */
+export interface LibImage {
+  id: string;
+  src: string;
+  label: string;
+  credit?: Credit;
+  createdAt: number;
+}
 import { upgrade } from './migrate';
 
 class SlidesDB extends Dexie {
   decks!: Table<Deck, string>;
+  images!: Table<LibImage, string>;
   constructor() {
     super('menelik-slides');
     // Ne jamais modifier une version existante : en ajouter une avec migration.
@@ -19,6 +29,8 @@ class SlidesDB extends Dexie {
             ref.value = upgrade(d);
           }),
       );
+    // V3 : bibliothèque « Mes images ».
+    this.version(3).stores({ decks: 'id, updatedAt, title', images: 'id, createdAt' });
   }
 }
 
@@ -40,4 +52,18 @@ export async function deleteDeck(id: string): Promise<void> {
 export async function getDeck(id: string): Promise<Deck | undefined> {
   const d = await db.decks.get(id);
   return d ? upgrade(d) : undefined;
+}
+
+export async function listImages(): Promise<LibImage[]> {
+  return db.images.orderBy('createdAt').reverse().toArray();
+}
+
+export async function addImage(img: Omit<LibImage, 'createdAt'>): Promise<void> {
+  // Pas de doublon : une image déjà présente remonte en tête.
+  const same = await db.images.filter((x) => x.src === img.src).first();
+  await db.images.put({ ...img, id: same?.id ?? img.id, createdAt: Date.now() });
+}
+
+export async function deleteImage(id: string): Promise<void> {
+  await db.images.delete(id);
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import Anthropic from '@anthropic-ai/sdk';
 import { useStore } from '../../core/store';
-import { MODELS } from '../../core/settings';
+import { IMAGE_MODELS, MODELS } from '../../core/settings';
 import { brandTheme, DEFAULT_BRAND, FONT_CHOICES, type Brand } from '../../core/themes';
 import { FRAME_PRESETS } from '../../core/templates';
 import { imageFileToDataUrl } from '../../ui/media';
@@ -99,6 +99,48 @@ export function SettingsPage() {
         </section>
 
         <section className="card">
+          <h2 style={{ marginTop: 0 }}>Images</h2>
+          <p className="muted small" style={{ marginTop: 0 }}>
+            Les illustrations dessinées par Claude utilisent ta clé Anthropic. Les deux clés ci-dessous sont facultatives, restent dans ce navigateur et ne
+            sont envoyées qu’à leur service.
+          </p>
+          <KeyField
+            label="Clé d’accès Unsplash (photos libres)"
+            hint="Gratuite : unsplash.com/developers, crée une application et copie son « Access Key »."
+            value={settings.unsplashKey ?? ''}
+            placeholder="Access Key"
+            onSave={(v) => setSettings({ unsplashKey: v })}
+          />
+          <KeyField
+            label="Clé API OpenAI (images générées)"
+            hint="platform.openai.com, avec une limite de dépense. Chaque image est facturée par OpenAI."
+            value={settings.openaiKey ?? ''}
+            placeholder="sk-…"
+            onSave={(v) => setSettings({ openaiKey: v })}
+          />
+          <div className="row">
+            <label className="field grow">
+              <span>Modèle d’images OpenAI</span>
+              <select value={settings.openaiModel ?? IMAGE_MODELS[0]?.id} onChange={(e) => setSettings({ openaiModel: e.target.value })}>
+                {IMAGE_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field grow">
+              <span>Qualité</span>
+              <select value={settings.openaiQuality ?? 'medium'} onChange={(e) => setSettings({ openaiQuality: e.target.value as 'low' | 'medium' | 'high' })}>
+                <option value="low">Brouillon (moins cher)</option>
+                <option value="medium">Standard</option>
+                <option value="high">Haute</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section className="card">
           <h2 style={{ marginTop: 0 }}>Ma charte graphique</h2>
           <p className="muted">Utilisée par le thème « Ma charte ».</p>
           <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -155,5 +197,29 @@ export function SettingsPage() {
         </section>
       </main>
     </>
+  );
+}
+
+function KeyField({ label, hint, value, placeholder, onSave }: { label: string; hint: string; value: string; placeholder: string; onSave: (v: string) => void }) {
+  const [v, setV] = useState(value);
+  const [msg, setMsg] = useState('');
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <label className="field">
+        <span>{label}</span>
+        <input type="password" autoComplete="off" value={v} placeholder={placeholder} onChange={(e) => setV(e.target.value)} />
+      </label>
+      <div className="row">
+        <button className="btn" disabled={v.trim() === value} onClick={() => (onSave(v.trim()), setMsg(v.trim() ? 'Clé enregistrée.' : 'Clé effacée.'))}>
+          Enregistrer
+        </button>
+        {value && (
+          <button className="btn danger" onClick={() => (setV(''), onSave(''), setMsg('Clé effacée.'))}>
+            Effacer
+          </button>
+        )}
+        <span className="muted small">{msg || hint}</span>
+      </div>
+    </div>
   );
 }

@@ -57,7 +57,13 @@ try {
     // Réponse selon la demande : page web, frame unique, plan de thèmes ou deck complet.
     const props = Object.keys(apiBody.output_config?.format?.schema?.properties ?? {});
     let text = JSON.stringify(fakeDeck);
-    if (apiBody.tools?.some((t) => t.type?.startsWith('web_fetch'))) {
+    if (props.includes('svg')) {
+      calls.push('svg');
+      text = JSON.stringify({ svg: '<svg viewBox="0 0 1600 900" onload="alert(1)"><rect width="1600" height="900" fill="#1d2b53"/><circle cx="800" cy="450" r="220" fill="#f4a261"/><script>alert(1)</script></svg>', alt: 'Un soleil levant' });
+    } else if (props.includes('queries')) {
+      calls.push('queries');
+      text = JSON.stringify({ queries: apiBody.messages[0].content.split('\n').filter((l) => /^\d+\./.test(l)).map(() => 'solar panels') });
+    } else if (apiBody.tools?.some((t) => t.type?.startsWith('web_fetch'))) {
       calls.push('url');
       text = '# Article importé\n\nIntroduction de la page.\n\n## Les points clés\n\n- Premier point\n- Second point\n\n## Conclusion\n\nUne phrase de fin.';
     } else if (props.includes('frame')) {
@@ -73,7 +79,11 @@ try {
   await page.goto(URL_);
   await page.getByRole('button', { name: 'Réglages' }).click();
   await page.getByPlaceholder('sk-ant-…').fill('sk-ant-test');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
+  await page.getByRole('button', { name: 'Enregistrer' }).first().click();
+  await page.getByPlaceholder('Access Key').fill('cle-unsplash');
+  await page.getByRole('button', { name: 'Enregistrer' }).nth(1).click();
+  await page.getByPlaceholder('sk-…').fill('sk-openai-test');
+  await page.getByRole('button', { name: 'Enregistrer' }).nth(2).click();
   await page.getByRole('button', { name: 'Retour' }).click();
   await page.screenshot({ path: OUT + '1-home.png' });
 
@@ -120,6 +130,37 @@ try {
   assert.ok(s2.includes('Trois leviers'), 'texte natif attendu');
   assert.equal(s2.match(/nodeType="clickEffect"/g)?.length, 3);
 
+  // Export PDF direct
+  await page.getByRole('button', { name: /Exporter/ }).click();
+  const [dlPdf] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.getByRole('button', { name: 'PDF', exact: true }).click()]);
+  const outPdf = OUT + 'export.pdf';
+  await dlPdf.saveAs(outPdf);
+  const pdfBuf = readFileSync(outPdf);
+  assert.equal(pdfBuf.subarray(0, 5).toString(), '%PDF-');
+  assert.equal(pdfBuf.toString('latin1').match(/\/Type \/Page\b/g)?.length, 5);
+
+  // Export HTML autonome, rejoué hors ligne
+  await page.getByRole('button', { name: /Exporter/ }).click();
+  const [dlHtml] = await Promise.all([page.waitForEvent('download', { timeout: 90000 }), page.getByRole('button', { name: /HTML autonome/ }).click()]);
+  const htmlPath = OUT + 'export.html';
+  await dlHtml.saveAs(htmlPath);
+  const off = await browser.newContext({ viewport: { width: 1280, height: 720 }, offline: true });
+  const hp = await off.newPage();
+  const errs = [];
+  hp.on('pageerror', (e) => errs.push(e.message));
+  await hp.goto('file://' + htmlPath);
+  await hp.waitForTimeout(800);
+  assert.deepEqual(errs, []);
+  assert.equal(await hp.locator('.pv-frame').count(), 5);
+  assert.equal(await hp.locator('#ms-n').textContent(), '1 / 5');
+  await hp.keyboard.press('ArrowRight');
+  await hp.waitForTimeout(2400);
+  await hp.keyboard.press('ArrowRight');
+  assert.equal((await hp.evaluate(() => window.__ms.state())).step, 1);
+  assert.equal(await hp.locator('.pv-frame.cur li.in').count(), 1);
+  await hp.screenshot({ path: OUT + '5b-html.png' });
+  await off.close();
+
   // Présentation : dévoilement, navigation, vue d'ensemble
   await page.locator('.rail-item').first().click();
   await page.getByRole('button', { name: /Présenter/ }).click();
@@ -146,6 +187,49 @@ try {
   await page.screenshot({ path: OUT + '8-overview.png' });
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await page.getByLabel('Titre de la présentation').waitFor();
+
+  // Mode présentateur : console + fenêtre du public synchronisées (BroadcastChannel)
+  await page.locator('.rail-item').first().click();
+  await page.getByRole('button', { name: 'Autres façons de présenter' }).click();
+  const [aud] = await Promise.all([ctx.waitForEvent('page', { timeout: 15000 }), page.getByRole('button', { name: /Mode présentateur/ }).click()]);
+  await page.locator('.console').waitFor();
+  await aud.locator('.present.follower .pv-frame.cur').waitFor({ timeout: 15000 });
+  await page.getByText('Écran du public connecté.').waitFor({ timeout: 5000 });
+  await page.keyboard.press('ArrowRight');
+  await page.locator('.pc-label', { hasText: 'Frame 2 / 5' }).waitFor();
+  await aud.waitForFunction(() => document.querySelectorAll('.pv-frame.cur [data-step]').length === 3);
+  await aud.keyboard.press('ArrowRight');
+  await page.locator('.pc-label', { hasText: 'étape 1 / 3' }).waitFor();
+  await aud.waitForFunction(() => document.querySelectorAll('.pv-frame.cur li.in').length === 1);
+  await page.screenshot({ path: OUT + '8b-console.png' });
+  await aud.waitForTimeout(1600);
+  await aud.screenshot({ path: OUT + '8c-public.png' });
+  await Promise.all([aud.waitForEvent('close', { timeout: 5000 }), page.getByRole('button', { name: /Quitter/ }).click()]);
+  await page.getByLabel('Titre de la présentation').waitFor();
+
+  // Répétition chronométrée : bilan, objectif, enregistrement dans la présentation
+  const rehearse = async () => {
+    await page.getByRole('button', { name: 'Autres façons de présenter' }).click();
+    await page.getByRole('button', { name: /Répéter avec chrono/ }).click();
+    await page.locator('.rh-pill').waitFor();
+    for (let k = 0; k < 20 && !(await page.locator('.rh').count()); k++) {
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(120);
+    }
+    await page.getByRole('dialog', { name: 'Bilan de la répétition' }).waitFor();
+  };
+  await rehearse();
+  assert.equal(await page.locator('.rh-rows li').count(), 5);
+  assert.ok((await page.locator('.rh').innerText()).includes('Première répétition'));
+  await page.getByLabel('Objectif (minutes)').fill('3');
+  await page.screenshot({ path: OUT + '8d-rehearsal.png' });
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await page.getByLabel('Titre de la présentation').waitFor();
+  await rehearse();
+  assert.ok((await page.locator('.rh').innerText()).includes('Précédente'));
+  assert.equal(await page.getByLabel('Objectif (minutes)').inputValue(), '3');
+  await page.getByRole('button', { name: 'Quitter sans enregistrer' }).click();
   await page.getByLabel('Titre de la présentation').waitFor();
 
   // Import fidèle du .pptx exporté (sans IA)
@@ -216,6 +300,82 @@ try {
   await page.getByRole('button', { name: 'Ouvrir tel quel' }).click();
   await page.getByLabel('Titre de la présentation').waitFor();
   assert.ok((await page.locator('.rail-item').count()) >= 3);
+
+  // Remplir les images : photos Unsplash, illustration Claude, image OpenAI (services simulés)
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP4z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==', 'base64');
+  const tracked = [];
+  const unsplashAuth = [];
+  await page.route('https://api.unsplash.com/**', async (route) => {
+    const u = new URL(route.request().url());
+    unsplashAuth.push(route.request().headers().authorization);
+    if (u.pathname.endsWith('/download')) {
+      tracked.push(u.pathname);
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '{"url":"x"}' });
+    }
+    const results = [1, 2, 3].map((n) => ({ id: `p${n}`, alt_description: `solar panels ${n}`, description: null, urls: { regular: `https://images.unsplash.com/photo-${n}?w=1080`, small: `https://images.unsplash.com/photo-${n}?w=400` }, links: { download_location: `https://api.unsplash.com/photos/p${n}/download` }, user: { name: `Photographe ${n}`, links: { html: `https://unsplash.com/@p${n}` } } }));
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ total: 3, results }) });
+  });
+  await page.route('https://images.unsplash.com/**', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
+  let openaiBody = null;
+  await page.route('https://api.openai.com/**', async (route) => {
+    openaiBody = JSON.parse(route.request().postData() ?? '{}');
+    assert.equal(route.request().headers().authorization, 'Bearer sk-openai-test');
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ created: 1, data: [{ b64_json: PNG.toString('base64') }] }) });
+  });
+  const addImageBlock = async () => {
+    await page.locator('.stage-tools .tool.main').click();
+    await page.getByRole('dialog', { name: 'Insérer un bloc' }).getByRole('button', { name: 'Image', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Ajouter une image' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'Ajouter une image' }).waitFor({ state: 'detached' });
+  };
+  const fill = async (source) => {
+    await page.getByRole('button', { name: /^Images/ }).click();
+    const dlg = page.getByRole('dialog', { name: 'Remplir les images' });
+    await dlg.getByRole('radio', { name: source }).click();
+    await dlg.getByRole('button', { name: /Proposer des images/ }).click();
+    await dlg.locator('.fill-card img').first().waitFor({ timeout: 20000 });
+    return dlg;
+  };
+  await addImageBlock();
+  assert.equal(await page.locator('.badge').innerText(), '1');
+  let dlg = await fill('Photo Unsplash');
+  assert.ok((await dlg.innerText()).includes('« solar panels »'));
+  assert.ok((await dlg.innerText()).includes('Photo : Photographe 1'));
+  await dlg.getByRole('button', { name: /Autre/ }).click();
+  assert.ok((await dlg.innerText()).includes('Photo : Photographe 2'));
+  await page.screenshot({ path: OUT + '11-fill-images.png' });
+  await dlg.getByRole('button', { name: /Appliquer \(1\)/ }).click();
+  await page.locator('.stage .bk-image img[src^="https://images.unsplash.com/photo-2"]').waitFor();
+  assert.equal(await page.locator('.stage .fv-credit').first().innerText(), 'Photo : Photographe 2, Unsplash');
+  await page.waitForTimeout(300);
+  assert.deepEqual(tracked, ['/photos/p2/download']);
+  assert.ok(unsplashAuth.every((a) => a === 'Client-ID cle-unsplash'));
+  assert.equal(await page.locator('.badge').count(), 0);
+
+  await addImageBlock();
+  dlg = await fill('Illustration Claude');
+  await dlg.getByRole('button', { name: /Appliquer \(1\)/ }).click();
+  const svgSrc = await page.locator('.stage .bk-image img[src^="data:image/svg+xml"]').first().getAttribute('src');
+  const svgText = Buffer.from(svgSrc.split(',')[1], 'base64').toString();
+  assert.ok(svgText.includes('<circle') && !/script|onload/.test(svgText), 'SVG nettoyé attendu');
+
+  await addImageBlock();
+  dlg = await fill('Image OpenAI');
+  await dlg.getByRole('button', { name: /Appliquer \(1\)/ }).click();
+  await page.locator('.stage .bk-image img[src^="data:image/jpeg"]').first().waitFor();
+  assert.equal(openaiBody.model, 'gpt-image-2.6-flare');
+  assert.equal(openaiBody.size, '1536x1024');
+
+  // Bibliothèque « Mes images »
+  await page.locator('.stage-tools .tool.main').click();
+  await page.getByRole('dialog', { name: 'Insérer un bloc' }).getByRole('button', { name: 'Image', exact: true }).click();
+  const lib = page.getByRole('dialog', { name: 'Ajouter une image' });
+  await lib.getByRole('tab', { name: /Mes images/ }).click();
+  await lib.locator('.asset-cell img').nth(2).waitFor();
+  assert.equal(await lib.locator('.asset-cell img').count(), 3);
+  await page.screenshot({ path: OUT + '12-my-images.png' });
+  await page.keyboard.press('Escape');
 
   // Tablette en portrait
   await page.setViewportSize({ width: 800, height: 1280 });

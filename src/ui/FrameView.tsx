@@ -5,7 +5,7 @@ import type { Theme, ThemeColors } from '../core/themes';
 import { readableOn, resolveColor, toneColors } from '../core/themes';
 import { buildPlan } from '../core/build';
 import { decorSvg, seedFrom } from './decor';
-import { BlockView, Icon, type BlockCtx, type EditApi, type LiveView } from './blocks';
+import { BlockView, CreditTag, Icon, type BlockCtx, type EditApi, type LiveView } from './blocks';
 import { Editable } from './Editable';
 
 export const BASE_FONT = 26;
@@ -145,6 +145,7 @@ export function FrameView(p: FrameViewProps) {
                 <>
                   <Icon name="ImagePlus" size={48} />
                   <span>Ajouter une image</span>
+                  {f.mediaIdea && <small className="ph-idea">{f.mediaIdea}</small>}
                 </>
               ) : f.layout === 'split' ? (
                 <Icon name="Sparkles" size={64} />
@@ -152,6 +153,7 @@ export function FrameView(p: FrameViewProps) {
             </div>
           )}
           {f.layout === 'cover' && f.media && <div className="fv-overlay" data-x="box" style={{ opacity: f.overlay }} />}
+          {f.media && f.mediaCredit && <CreditTag c={f.mediaCredit} />}
         </div>
       )}
       <div className="fv-body" ref={bodyRef} data-fit={fontsReady}>
@@ -308,7 +310,7 @@ export function ElemView({ e, c, theme, onLink, onText, onPointerDown, onDoubleC
     }
   }
   return (
-    <div className={`el el-${e.kind} ${className ?? ''}`} style={style} data-elem={e.id} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onClick={click}>
+    <div className={`el el-${e.kind} ${className ?? ''}`} style={style} data-elem={e.id} data-link={e.link} onPointerDown={onPointerDown} onDoubleClick={onDoubleClick} onClick={click}>
       {inner}
     </div>
   );
@@ -344,3 +346,4 @@ export function useFitScale(w: number, h: number, pad = 0) {
   }, [w, h, pad]);
   return { ref, k };
 }
+

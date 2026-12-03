@@ -23,6 +23,7 @@
 | `@fontsource-variable/*`, `@fontsource/*` (14 familles) | Polices des thèmes embarquées, hors ligne, rendu identique partout |
 | `lucide-react` | Icônes (licence ISC), importées une à une pour limiter le poids |
 | `pdfjs-dist` | Import PDF (Mozilla, Apache-2.0) : texte positionné et rendu des pages en images. Chargé à la demande, worker séparé |
+| `jspdf` | Export PDF direct (MIT) : une page par frame, image du rendu réel plus calque de texte invisible (sélection, recherche). Chargé à la demande |
 
 ## Choix
 
@@ -77,3 +78,34 @@ transformations disponibles à l’import et dans l’éditeur, sur toute la pr�
   parallèle, images et éléments libres conservés) ; restructuration en un appel, images réutilisées par référence
   « #n » ; mode Prezi : l’IA ne fait que le plan (parties, conclusion), les bulles et la disposition « thèmes »
   sont calculées. Aperçu avant, après, puis application en une étape annulable (Ctrl+Z).
+
+## Lot 3 : images, partage, présentateur (3 décembre 2026)
+
+- **Sources d’images** (`src/images/sources.ts`) : illustrations SVG dessinées par Claude dans les couleurs du thème,
+  photos Unsplash, images générées par OpenAI, « Mes images » et la bibliothèque de la présentation.
+  Chaque clé reste dans le navigateur et ne part que vers son propre service.
+- **SVG de Claude nettoyé** (`src/images/svg.ts`) : liste blanche de balises et d’attributs, aucun script, aucun
+  gestionnaire `on*`, liens internes `#id` seulement, `url()` externes refusées. Analyseur XML maison (sans DOM).
+- **Unsplash** selon ses règles d’API : affichage depuis `images.unsplash.com` (pas de copie, y compris dans
+  l’export HTML), appel de `download_location` quand une photo est retenue, crédit visible du photographe
+  avec liens vers son profil et Unsplash. Requêtes traduites en anglais par Claude.
+- **OpenAI** : `POST /v1/images/generations`, modèle `gpt-image-2.6-flare` par défaut (`sunburst` en option),
+  JPEG ramené à 1600 px. Le coût est rappelé avant de générer.
+- **Remplir les images** : l’IA décrit l’image idéale de chaque frame (`mediaIdea`, plus dans les notes) ;
+  un bouton propose une image par emplacement vide, avec aperçu, « Autre » et « Garder », puis applique tout
+  en une étape annulable. Toute image retenue rejoint « Mes images » (table Dexie `images`, version 3 ajoutée).
+- **Crédits** (`Credit` sur le bloc image et `mediaCredit` sur la frame) : affichés sur la frame et exportés.
+- **HTML autonome** (`src/export/standalone.ts`, `player.js`) : rendu réel des frames, styles de l’app et polices
+  utilisées (sous-ensembles latins) embarqués, lecteur sans dépendance qui reprend la caméra (vol avec recul,
+  rotation), le dévoilement, les liens, la vue d’ensemble et les notes. S’ouvre hors ligne, sauf photos Unsplash.
+- **PDF direct** : rendu via SVG `foreignObject` à 2560 x 1440, JPEG, tout dévoilé ; texte invisible posé aux
+  positions mesurées pour garder la recherche et le copier-coller. L’impression du navigateur reste disponible.
+- **Deuxième écran** : la console (frame, suivante ou étape suivante, notes agrandissables, chrono, rythme, plan)
+  pilote une fenêtre « public » par `BroadcastChannel`. L’API Window Management (Chrome, Edge) place la fenêtre
+  sur l’autre écran quand elle est autorisée ; sinon elle s’ouvre à côté et se glisse sur le projecteur.
+- **Télécommande** : PeerJS comme le direct, identifiant aléatoire plus jeton secret de 16 caractères dans le lien ;
+  sans jeton valide, aucune commande n’est acceptée. Le téléphone reçoit notes, titre, suivante et chrono.
+- **Répétition** : temps par frame, objectif en minutes, bilan comparé à la répétition précédente, enregistré
+  dans la présentation (`deck.rehearsal`). La console s’en sert ensuite pour indiquer l’avance ou le retard.
+- **Correctif** : la touche Échap ne fermait pas certains dialogues (écouteur remplacé pendant l’événement) ;
+  un sélecteur zustand `?? []` provoquait une boucle de rendu dans « Ajouter une image ».

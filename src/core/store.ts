@@ -8,9 +8,13 @@ export type Route =
   | { name: 'wizard' }
   | { name: 'templates' }
   | { name: 'editor'; deckId: string }
-  | { name: 'present'; deckId: string; start: number }
+  | { name: 'present'; deckId: string; start: number; mode?: PresentMode }
   | { name: 'settings' }
-  | { name: 'join'; peerId: string };
+  | { name: 'join'; peerId: string }
+  | { name: 'remote'; peerId: string; token: string };
+
+/** normal : plein écran ; console : vue présentateur + fenêtre public ; audience : fenêtre public ; rehearse : répétition chronométrée. */
+export type PresentMode = 'normal' | 'console' | 'audience' | 'rehearse';
 
 export type Selection =
   | { kind: 'none' }

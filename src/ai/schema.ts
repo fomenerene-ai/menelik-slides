@@ -123,7 +123,7 @@ export function toFrame(a: AiFrame, keep?: Frame): Frame {
     notes: a.notes,
     build: a.build,
   };
-  if (a.imageIdea && (f.layout === 'split' || f.layout === 'cover') && !f.media) f.notes = `${f.notes}\n\nImage suggérée : ${a.imageIdea}`.trim();
+  if (a.imageIdea && (f.layout === 'split' || f.layout === 'cover') && !f.media) f.mediaIdea = a.imageIdea;
   if (keep) {
     f.elements = keep.elements;
     if (keep.media) f.media = keep.media;

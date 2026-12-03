@@ -25,18 +25,26 @@ où la caméra zoome d’une idée à l’autre.
 - **Transformations IA**, à l’import ou plus tard, sur toute la présentation ou les frames choisies, avec aperçu
   avant d’appliquer : refonte visuelle, restructuration, mode Prezi (thèmes zoomables), enrichissement
   (notes, encadrés, quiz).
+- **Images** : illustrations dessinées par Claude aux couleurs du thème, photos Unsplash (créditées),
+  images générées par OpenAI, « Mes images ». Le bouton **Images** remplit d’un coup les emplacements
+  vides à partir des idées de l’IA, avec aperçu avant d’appliquer.
 - **Présentation** : vols de caméra avec zoom et rotation, dévoilement élément par élément, liens et
   détours avec retour, vue d’ensemble, notes d’orateur, écran noir, vidéos intégrées.
+- **Mode présentateur** : console sur ton écran (notes, suivante, chrono, rythme, plan) et présentation sur
+  le projecteur. **Télécommande** sur téléphone par QR code. **Répétition** chronométrée avec bilan par frame.
 - **Quiz et sondages en direct** : le public scanne un QR code et répond depuis son téléphone. Pair à pair
   (WebRTC), aucun compte.
 - **Export PowerPoint (.pptx) fidèle et éditable** : chaque frame est rendue puis convertie en textes,
   formes, graphiques et tableaux natifs, avec notes, liens, transitions et apparitions au clic.
-  Export **PDF** (impression) et **JSON** (sauvegarde). Les présentations de la version 1 sont migrées.
+  Export **PDF** direct (texte cherchable), **fichier HTML autonome** (la présentation zoomée, jouable hors
+  ligne dans n’importe quel navigateur), impression et **JSON** (sauvegarde). Les présentations de la version 1
+  sont migrées.
 
 ## Démarrage
 
 1. **Réglages** : coller une clé API Anthropic (console.anthropic.com, avec une limite de dépense).
-   La clé reste dans le navigateur et n’est envoyée qu’à `api.anthropic.com`.
+   La clé reste dans le navigateur et n’est envoyée qu’à `api.anthropic.com`. Facultatif : une clé Unsplash
+   (Access Key, unsplash.com/developers) et une clé OpenAI pour les images, chacune envoyée seulement à son service.
 2. **Générer avec l’IA**, **Importer** un fichier ou une page web, partir d’un **modèle** ou d’une **page blanche**.
 3. Vue **Frame** pour composer, vue **Toile** pour organiser le parcours. Puis **Présenter** ou **Exporter**.
 
@@ -64,6 +72,15 @@ Installer sur tablette : ouvrir l’adresse dans Chrome, menu ⋮, **Installer l
 | Échap | Quitter |
 
 Sur tablette : balayer à gauche ou à droite, ou toucher l’écran.
+
+### Mode présentateur, télécommande, répétition
+
+- **Présenter, ▾, Mode présentateur** : la fenêtre du public s’ouvre (sur le deuxième écran si Chrome ou Edge
+  y sont autorisés, sinon la glisser sur le projecteur et cliquer pour le plein écran). Ton écran garde la console.
+  Si le navigateur bloque la fenêtre, autoriser les fenêtres surgissantes puis **Ouvrir l’écran du public**.
+- **Télécommande** (barre de présentation) : scanner le QR code avec le téléphone. Le lien contient une clé
+  secrète, ne pas le montrer au public.
+- **Présenter, ▾, Répéter avec chrono** : en fin de parcours, bilan par frame, objectif en minutes, enregistrement.
 
 ### Direct
 
@@ -101,6 +118,9 @@ Galerie visuelle en développement : `http://localhost:5176/tests/visual/gallery
   texte flottantes et les en-têtes ou pieds de page sont ignorés.
 - Import d’une page web : la page doit être publique ; certains sites refusent la lecture automatique.
 - Les présentations sont stockées dans le navigateur (IndexedDB). Sauvegarder via **Réglages, Exporter**.
+- Fichier HTML autonome : les photos Unsplash restent liées à Unsplash (leurs règles l’imposent) et demandent
+  internet ; tout le reste est embarqué. Vidéos YouTube ou Vimeo : internet requis aussi.
+- Deuxième écran : placement automatique sur l’autre écran avec Chrome ou Edge seulement.
 
 ## Déploiement
 

@@ -195,6 +195,12 @@ import {
   ListTree,
   Orbit,
   WandSparkles,
+  Printer,
+  Images,
+  Moon,
+  Pause,
+  RotateCcw,
+  MonitorUp,
 } from 'lucide-react';
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -548,4 +554,10 @@ export const UI_ICONS: Record<string, LucideIcon> = {
   ListTree,
   Orbit,
   WandSparkles,
+  Printer,
+  Images,
+  Moon,
+  Pause,
+  RotateCcw,
+  MonitorUp,
 };

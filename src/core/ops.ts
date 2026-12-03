@@ -1,5 +1,5 @@
 // Opérations pures sur une présentation V2 (testées unitairement).
-import { uid, type Block, type Deck, type Elem, type Frame } from './model';
+import { uid, type Block, type Credit, type Deck, type Elem, type Frame } from './model';
 import { nextSlot } from './arrange';
 
 export function mapFrame(d: Deck, id: string, fn: (f: Frame) => Frame): Deck {
@@ -128,4 +128,24 @@ export function orderedFrames(d: Deck): { inPath: Frame[]; outside: Frame[] } {
     }
   }
   return { inPath, outside: d.frames.filter((f) => !seen.has(f.id)) };
+}
+
+/** Image choisie (fichier, bibliothèque, Unsplash, IA) avec sa mention éventuelle. */
+export interface PickedImage {
+  src: string;
+  alt?: string;
+  credit?: Credit;
+}
+
+/** Remplit un bloc image ; la légende provisoire (idée de l'IA) disparaît. */
+export function withImage(b: Block, p: PickedImage): Block {
+  if (b.type !== 'image') return b;
+  const { credit: _old, ...rest } = b;
+  const idea = !!b.caption && b.caption === b.alt;
+  return { ...rest, src: p.src, alt: p.alt || b.alt || '', ...(idea ? { caption: '' } : {}), ...(p.credit ? { credit: p.credit } : {}) };
+}
+
+export function withMedia(f: Frame, p: PickedImage): Frame {
+  const { mediaCredit: _c, mediaIdea: _i, ...rest } = f;
+  return { ...rest, media: p.src, ...(p.credit ? { mediaCredit: p.credit } : {}) };
 }

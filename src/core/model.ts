@@ -63,7 +63,7 @@ export type Block =
   | (B<'diagram'> & { kind: DiagramKind; items: { label: string; text?: string }[] })
   | (B<'quote'> & { text: string; author: string; role?: string })
   | (B<'callout'> & { text: Rich; tone: CalloutTone })
-  | (B<'image'> & { src: string; caption?: string; fit: 'cover' | 'contain'; alt?: string })
+  | (B<'image'> & { src: string; caption?: string; fit: 'cover' | 'contain'; alt?: string; credit?: Credit })
   | (B<'video'> & { url: string })
   | (B<'table'> & { rows: string[][]; header: boolean })
   | (B<'quiz'> & { quiz: Quiz })
@@ -107,6 +107,13 @@ export interface Elem {
   link?: string;
 }
 
+/** Mention obligatoire d'une photo (Unsplash : photographe et lien vers son profil). */
+export interface Credit {
+  name: string;
+  url: string;
+  source: string;
+}
+
 export type FrameShape = 'rect' | 'circle' | 'invisible';
 export type FrameLayout = 'stack' | 'center' | 'split' | 'cover';
 export type FrameTone = 'default' | 'hero' | 'soft';
@@ -126,6 +133,9 @@ export interface Frame {
   tone: FrameTone;
   /** Image latérale (split) ou de fond (cover). */
   media?: string;
+  mediaCredit?: Credit;
+  /** Image idéale décrite par l'IA, en attente d'être remplie. */
+  mediaIdea?: string;
   overlay: number;
   decor: boolean;
   blocks: Block[];
@@ -142,6 +152,14 @@ export interface Asset {
   label: string;
 }
 
+export interface Rehearsal {
+  at: number;
+  totalMs: number;
+  targetMs: number;
+  /** Temps passé par frame (identifiant vers millisecondes). */
+  perFrame: Record<string, number>;
+}
+
 export interface Deck {
   id: string;
   version: 2;
@@ -154,6 +172,8 @@ export interface Deck {
   canvas: { elements: Elem[] };
   /** Bibliothèque d'images (import). */
   assets?: Asset[];
+  /** Dernière répétition chronométrée. */
+  rehearsal?: Rehearsal;
   createdAt: number;
   updatedAt: number;
 }

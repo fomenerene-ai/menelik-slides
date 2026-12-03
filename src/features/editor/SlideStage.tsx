@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { BLOCK_LABELS, LIST_TYPES, convertBlock, defaultBlock, frameBox, newElem, type Block, type BlockType, type Elem, type Frame, type ShapeKind } from '../../core/model';
-import { insertBlock, mapBlock, mapElems, mapFrame, moveBlock, removeBlock, duplicateBlock, patchElems } from '../../core/ops';
+import { insertBlock, mapBlock, mapElems, mapFrame, moveBlock, removeBlock, duplicateBlock, patchElems, withImage, withMedia } from '../../core/ops';
 import { useStore } from '../../core/store';
 import type { Theme } from '../../core/themes';
 import { FrameView, frameColors, useFitScale } from '../../ui/FrameView';
@@ -214,18 +214,21 @@ export function SlideStage({ frame: f, theme, footer, page, logo }: { frame: Fra
       )}
       {dialog?.kind === 'image' && (
         <ImageDialog
+          idea={ideaOf(f, dialog.blockId)}
           onClose={() => setDialog(null)}
-          onPick={(src) => {
-            update((d) => mapBlock(d, f.id, dialog.blockId, (b): Block => (b.type === 'image' ? { ...b, src } : b)));
+          onPick={(p) => {
+            update((d) => mapBlock(d, f.id, dialog.blockId, (b): Block => withImage(b, p)));
             setDialog(null);
           }}
         />
       )}
       {dialog?.kind === 'media' && (
         <ImageDialog
+          idea={f.mediaIdea ?? ''}
+          ratio={f.layout === 'split' ? 'portrait' : 'landscape'}
           onClose={() => setDialog(null)}
-          onPick={(src) => {
-            update((d) => mapFrame(d, f.id, (x) => ({ ...x, media: src })));
+          onPick={(p) => {
+            update((d) => mapFrame(d, f.id, (x) => withMedia(x, p)));
             setDialog(null);
           }}
         />
@@ -233,7 +236,7 @@ export function SlideStage({ frame: f, theme, footer, page, logo }: { frame: Fra
       {dialog?.kind === 'image-elem' && (
         <ImageDialog
           onClose={() => setDialog(null)}
-          onPick={(src) => {
+          onPick={({ src }) => {
             const img = new Image();
             img.onload = () => {
               const w = 460;
@@ -248,4 +251,9 @@ export function SlideStage({ frame: f, theme, footer, page, logo }: { frame: Fra
       )}
     </div>
   );
+}
+
+function ideaOf(f: Frame, blockId: string): string {
+  const b = f.blocks.find((x) => x.id === blockId);
+  return b?.type === 'image' && b.caption && b.caption === b.alt ? b.caption : '';
 }

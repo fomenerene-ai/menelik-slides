@@ -10,7 +10,14 @@ export interface Settings {
   /** Clés optionnelles (Lot 3). */
   unsplashKey?: string;
   openaiKey?: string;
+  openaiModel?: string;
+  openaiQuality?: 'low' | 'medium' | 'high';
 }
+
+export const IMAGE_MODELS = [
+  { id: 'gpt-image-2.6-flare', label: 'GPT Image 2.6 Flare (rapide)' },
+  { id: 'gpt-image-2.6-sunburst', label: 'GPT Image 2.6 Sunburst (plus détaillé)' },
+];
 
 export const MODELS = [
   { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (meilleure qualité)' },

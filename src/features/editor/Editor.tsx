@@ -15,6 +15,10 @@ import { SlideStage } from './SlideStage';
 import { IconBtn } from './fields';
 import { Modal } from './pickers';
 import { TransformPanel } from '../transform/TransformPanel';
+import { FillImages } from '../images/FillImages';
+import { emptySlots } from '../../images/slots';
+import { saveDeck } from '../../core/db';
+import { openAudienceWindow } from '../present/sync';
 
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
@@ -32,10 +36,12 @@ export function Editor() {
   const theme = useTheme(deck?.themeId);
   const logo = useLogo(deck?.themeId);
   const [menu, setMenu] = useState(false);
+  const [playMenu, setPlayMenu] = useState(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [printing, setPrinting] = useState(false);
   const [transforming, setTransforming] = useState(false);
+  const [filling, setFilling] = useState(false);
   const sel = useStore((s) => s.sel);
 
   useEffect(() => {
@@ -121,15 +127,23 @@ export function Editor() {
   const frame = deck.frames.find((f) => f.id === frameId) ?? deck.frames[0];
   const page = frame ? deck.path.indexOf(frame.id) : -1;
   const start = Math.max(0, page);
+  const holes = emptySlots(deck).length;
   const selIds = sel.kind === 'frames' && sel.ids.length ? sel.ids : frame && frame.shape !== 'invisible' ? [frame.id] : [];
 
-  const exportFile = async () => {
+  const exportFile = async (kind: 'pptx' | 'html' | 'pdf' = 'pptx') => {
     setMenu(false);
     setErr('');
-    setBusy('Création du fichier PowerPoint…');
+    const label = { pptx: 'du fichier PowerPoint', html: 'du fichier HTML', pdf: 'du PDF' }[kind];
+    setBusy(`Création ${label}…`);
     try {
-      const blob = await exportPptx(deck, theme, { logo });
-      download(blob, fileName(deck.title, 'pptx'));
+      const onProgress = (n: number, total: number) => setBusy(`Création ${label}… ${n} / ${total}`);
+      const blob =
+        kind === 'pptx'
+          ? await exportPptx(deck, theme, { logo })
+          : kind === 'html'
+            ? await (await import('../../export/standalone')).exportHtml(deck, theme, { logo, onProgress })
+            : await (await import('../../export/standalone')).exportPdf(deck, theme, { logo, onProgress });
+      download(blob, fileName(deck.title, kind));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Export impossible.');
     } finally {
@@ -156,6 +170,10 @@ export function Editor() {
           </button>
         </div>
         <div className="grow" />
+        <button className="btn ghost" onClick={() => setFilling(true)} title="Remplir les emplacements d’images vides">
+          <Icon name="Images" size={18} /> <span className="hide-narrow">Images</span>
+          {holes > 0 && <span className="badge">{holes}</span>}
+        </button>
         <button className="btn ghost" onClick={() => setTransforming(true)} title="Transformer avec l’IA">
           <Icon name="WandSparkles" size={18} /> <span className="hide-narrow">Transformer</span>
         </button>
@@ -168,6 +186,12 @@ export function Editor() {
               <button className="menu-item" onClick={() => void exportFile()}>
                 <Icon name="Presentation" size={18} /> PowerPoint (.pptx)
               </button>
+              <button className="menu-item" onClick={() => void exportFile('pdf')}>
+                <Icon name="FileText" size={18} /> PDF
+              </button>
+              <button className="menu-item" onClick={() => void exportFile('html')} title="Un seul fichier, lisible hors ligne dans n’importe quel navigateur">
+                <Icon name="Globe" size={18} /> Fichier HTML autonome
+              </button>
               <button
                 className="menu-item"
                 onClick={() => {
@@ -175,7 +199,7 @@ export function Editor() {
                   setPrinting(true);
                 }}
               >
-                <Icon name="FileText" size={18} /> PDF (impression)
+                <Icon name="Printer" size={18} /> Imprimer
               </button>
               <button
                 className="menu-item"
@@ -189,9 +213,37 @@ export function Editor() {
             </div>
           )}
         </div>
-        <button className="btn primary" onClick={() => go({ name: 'present', deckId: deck.id, start })}>
-          <Icon name="Play" size={18} /> <span>Présenter</span>
-        </button>
+        <div className="menu-wrap split">
+          <button className="btn primary" onClick={() => go({ name: 'present', deckId: deck.id, start })}>
+            <Icon name="Play" size={18} /> <span>Présenter</span>
+          </button>
+          <button className="btn primary caret" onClick={() => setPlayMenu((v) => !v)} aria-expanded={playMenu} aria-label="Autres façons de présenter">
+            <Icon name="ChevronDown" size={16} />
+          </button>
+          {playMenu && (
+            <div className="pop down right" onPointerLeave={() => setPlayMenu(false)}>
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setPlayMenu(false);
+                  void saveDeck(deck).then(() => openAudienceWindow(deck.id, start));
+                  go({ name: 'present', deckId: deck.id, start, mode: 'console' });
+                }}
+              >
+                <Icon name="MonitorUp" size={18} /> Mode présentateur (2 écrans)
+              </button>
+              <button
+                className="menu-item"
+                onClick={() => {
+                  setPlayMenu(false);
+                  go({ name: 'present', deckId: deck.id, start: 0, mode: 'rehearse' });
+                }}
+              >
+                <Icon name="Timer" size={18} /> Répéter avec chrono
+              </button>
+            </div>
+          )}
+        </div>
       </header>
       {(busy || err) && (
         <div className={`banner ${err ? 'err' : ''}`} role="status">
@@ -210,6 +262,7 @@ export function Editor() {
         </main>
         <Inspector deck={deck} frame={frame} theme={theme} />
       </div>
+      {filling && <FillImages deck={deck} onClose={() => setFilling(false)} />}
       {transforming && (
         <Modal title="Transformer avec l’IA" onClose={() => setTransforming(false)} wide>
           <TransformPanel
