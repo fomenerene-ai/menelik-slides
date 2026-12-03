@@ -23,7 +23,7 @@ React 19 + TypeScript + Vite, PWA ordinateur et tablette, 100 % client.
 - Interface en français, tutoiement. Jamais de tiret cadratin ou demi-cadratin dans les textes visibles.
 - TypeScript strict + `noUncheckedIndexedAccess`. Aucun `any`.
 - Nouveau type de bloc : `Block` + `BLOCK_LABELS` + `defaultBlock` (model), `BlockView` (blocks), styles `bk-*` (frame.css), `blockUnits` (build), schéma et conversions IA, `BlockProps`, groupe de `InsertMenu`. Marquer le DOM avec `data-x` pour l’export.
-- Appels IA : SDK `@anthropic-ai/sdk`, `beta.messages.stream`, sorties structurées zod, `fallbacks: 'default'`. Modèle par défaut `claude-opus-5-5`.
+- Appels IA : SDK `@anthropic-ai/sdk`, `beta.messages.stream`, sorties structurées zod via `askStructured` (repli en JSON libre si la grammaire est refusée), `fallbacks: 'default'`. Modèle par défaut `claude-opus-5-5`. Schémas compacts : pas de grande énumération (liste dans la consigne), peu de champs nullables.
 - Schéma Dexie : ne jamais modifier une version existante (version 3 : table `images`).
 - Sélecteurs zustand : jamais `?? []` ou `?? {}` (nouvelle référence, boucle de rendu) ; utiliser une constante.
 - Toute nouvelle dépendance : entrée dans `docs/DECISIONS.md`, en `devDependencies` (l’installeur n’embarque pas `node_modules`).

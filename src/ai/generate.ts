@@ -1,9 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { z } from 'zod';
 import { newDeck, type Deck, type Frame } from '../core/model';
 import { arrange } from '../core/arrange';
 import type { Settings } from '../core/settings';
 import { AiDeckSchema, AiOneFrameSchema, fromFrame, toFrame } from './schema';
+import { ICON_NAMES } from '../ui/icons';
 
 export interface Brief {
   topic: string;
@@ -37,6 +39,7 @@ Structure d'une frame :
 - shape : circle seulement pour une frame de section quand arrangement = topics (bulle ronde qui contient le thème) ; rect sinon.
 - valign : center par défaut, top pour les frames denses.
 - build = true quand le dévoilement progressif aide l'orateur (listes, étapes, cartes).
+- Icônes des cartes : un nom exact de cette liste, ${ICON_NAMES.join(', ')}.
 - Bloc image : « idea » décrit précisément l'image idéale à insérer (sujet, cadrage, ambiance).
 
 Parcours (arrangement) :
@@ -58,11 +61,66 @@ export function explain(e: unknown): AiError {
   if (e instanceof Anthropic.AuthenticationError) return new AiError('Clé API refusée. Vérifie-la dans les Réglages.');
   if (e instanceof Anthropic.PermissionDeniedError) return new AiError('Cette clé n’a pas accès au modèle choisi. Change de modèle dans les Réglages.');
   if (e instanceof Anthropic.RateLimitError) return new AiError('Limite de requêtes atteinte. Réessaie dans une minute.');
+  if (e instanceof Anthropic.BadRequestError && /grammar|too complex/i.test(e.message)) return new AiError('Format de réponse trop complexe pour l’API. Mets l’application à jour.');
   if (e instanceof Anthropic.BadRequestError) return new AiError('Requête refusée par l’API : ' + e.message);
   if (e instanceof Anthropic.APIConnectionError) return new AiError('Connexion impossible. Vérifie ta connexion internet.');
   if (e instanceof Anthropic.APIError) return new AiError(`Erreur de l’API (${e.status ?? '?'}). Réessaie.`);
   if (e instanceof Error && e.name === 'AbortError') return new AiError('Génération annulée.');
   return new AiError(e instanceof Error ? e.message : 'Erreur inconnue.');
+}
+
+interface AskOpts {
+  maxTokens: number;
+  effort: Settings['effort'];
+  user: string;
+  signal?: AbortSignal;
+  onText?: (t: string) => void;
+}
+
+const tooComplex = (e: unknown) => e instanceof Anthropic.BadRequestError && /grammar|too complex/i.test(e.message);
+
+/** Extrait et valide l'objet JSON d'une réponse libre. */
+export function parseLoose<S extends z.ZodType>(schema: S, text: string): z.infer<S> | null {
+  const a = text.indexOf('{');
+  const b = text.lastIndexOf('}');
+  if (a < 0 || b <= a) return null;
+  try {
+    const r = schema.safeParse(JSON.parse(text.slice(a, b + 1)));
+    return r.success ? r.data : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Appel à sortie structurée. Si l'API refuse de compiler le schéma, nouvelle tentative
+ * sans contrainte de grammaire : schéma JSON dans la consigne, validation zod côté client.
+ */
+export async function askStructured<S extends z.ZodType>(settings: Settings, schema: S, o: AskOpts): Promise<{ out: z.infer<S> | null; stop: string | null }> {
+  const run = async (strict: boolean) => {
+    const stream = client(settings).beta.messages.stream(
+      {
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        model: settings.model,
+        max_tokens: o.maxTokens,
+        output_config: strict ? { effort: o.effort, format: betaZodOutputFormat(schema) } : { effort: o.effort },
+        system: strict ? SYSTEM : `${SYSTEM}\n\nRéponds uniquement par un objet JSON valide, sans texte autour, conforme à ce schéma JSON :\n${JSON.stringify(z.toJSONSchema(schema))}`,
+        messages: [{ role: 'user', content: o.user }],
+      },
+      { signal: o.signal },
+    );
+    if (o.onText) stream.on('text', o.onText);
+    const msg = await stream.finalMessage();
+    const text = msg.content.flatMap((c) => (c.type === 'text' ? [c.text] : [])).join('');
+    return { out: strict ? ((msg.parsed_output as z.infer<S> | null) ?? null) : parseLoose(schema, text), stop: msg.stop_reason };
+  };
+  try {
+    return await run(true);
+  } catch (e) {
+    if (!tooComplex(e)) throw e;
+    return run(false);
+  }
 }
 
 function briefText(b: Brief): string {
@@ -88,27 +146,19 @@ function briefText(b: Brief): string {
  */
 export async function generateDeck(settings: Settings, brief: Brief, themeId: string, onProgress: (chars: number) => void, signal?: AbortSignal): Promise<Deck> {
   try {
-    const stream = client(settings).beta.messages.stream(
-      {
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        model: settings.model,
-        max_tokens: 64000,
-        output_config: { effort: settings.effort, format: betaZodOutputFormat(AiDeckSchema) },
-        system: SYSTEM,
-        messages: [{ role: 'user', content: briefText(brief) }],
-      },
-      { signal },
-    );
     let chars = 0;
-    stream.on('text', (t) => {
-      chars += t.length;
-      onProgress(chars);
+    const { out, stop } = await askStructured(settings, AiDeckSchema, {
+      maxTokens: 64000,
+      effort: settings.effort,
+      user: briefText(brief),
+      signal,
+      onText: (t) => {
+        chars += t.length;
+        onProgress(chars);
+      },
     });
-    const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') throw new AiError('Le modèle a refusé ce sujet. Reformule la demande.');
-    if (msg.stop_reason === 'max_tokens') throw new AiError('Réponse trop longue. Demande moins de frames.');
-    const out = msg.parsed_output;
+    if (stop === 'refusal') throw new AiError('Le modèle a refusé ce sujet. Reformule la demande.');
+    if (stop === 'max_tokens') throw new AiError('Réponse trop longue. Demande moins de frames.');
     if (!out || out.frames.length === 0) throw new AiError('Réponse illisible. Relance la génération.');
     const frames = out.frames.map((f) => toFrame(f));
     const deck = newDeck(out.title, themeId, frames);
@@ -121,27 +171,14 @@ export async function generateDeck(settings: Settings, brief: Brief, themeId: st
 /** Réécrit une frame selon une consigne (« plus concis », « en diagramme »…). */
 export async function rewriteFrame(settings: Settings, deckTitle: string, frame: Frame, instruction: string, signal?: AbortSignal): Promise<Frame> {
   try {
-    const stream = client(settings).beta.messages.stream(
-      {
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        model: settings.model,
-        max_tokens: 16000,
-        output_config: { effort: 'low', format: betaZodOutputFormat(AiOneFrameSchema) },
-        system: SYSTEM,
-        messages: [
-          {
-            role: 'user',
-            content: `Présentation : « ${deckTitle} ».\nVoici une frame au format JSON :\n${JSON.stringify(fromFrame(frame))}\n\nConsigne : ${instruction}\nRenvoie la frame modifiée. Tu peux changer de blocs et de mise en page si la consigne le demande.`,
-          },
-        ],
-      },
-      { signal },
-    );
-    const msg = await stream.finalMessage();
-    if (msg.stop_reason === 'refusal') throw new AiError('Le modèle a refusé cette consigne.');
-    if (msg.stop_reason === 'max_tokens') throw new AiError('Réponse trop longue. Simplifie la consigne.');
-    const out = msg.parsed_output;
+    const { out, stop } = await askStructured(settings, AiOneFrameSchema, {
+      maxTokens: 16000,
+      effort: 'low',
+      signal,
+      user: `Présentation : « ${deckTitle} ».\nVoici une frame au format JSON :\n${JSON.stringify(fromFrame(frame))}\n\nConsigne : ${instruction}\nRenvoie la frame modifiée. Tu peux changer de blocs et de mise en page si la consigne le demande.`,
+    });
+    if (stop === 'refusal') throw new AiError('Le modèle a refusé cette consigne.');
+    if (stop === 'max_tokens') throw new AiError('Réponse trop longue. Simplifie la consigne.');
     if (!out) throw new AiError('Réponse illisible. Réessaie.');
     return toFrame(out.frame, frame);
   } catch (e) {

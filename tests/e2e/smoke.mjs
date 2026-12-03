@@ -52,6 +52,9 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   let apiBody = null;
   const calls = [];
+  // Première génération : l'API refuse la grammaire, l'app réessaie en JSON libre.
+  let grammarOnce = true;
+  let strictBody = null;
   await page.route('https://api.anthropic.com/**', async (route) => {
     apiBody = JSON.parse(route.request().postData() ?? '{}');
     // Réponse selon la demande : page web, frame unique, plan de thèmes ou deck complet.
@@ -72,7 +75,13 @@ try {
     } else if (props.includes('parts')) {
       calls.push('plan');
       text = JSON.stringify({ parts: [{ title: 'Partie A', subtitle: null, frames: [2] }, { title: 'Partie B', subtitle: 'Suite', frames: [3] }], conclusion: null });
-    } else calls.push('deck');
+    } else if (grammarOnce && apiBody.output_config?.format) {
+      grammarOnce = false;
+      strictBody = apiBody;
+      calls.push('grammar-400');
+      const error = { type: 'invalid_request_error', message: 'The compiled grammar is too large, which would cause performance issues.' };
+      return route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ type: 'error', error }) });
+    } else calls.push(apiBody.output_config?.format ? 'deck' : 'deck-loose');
     await route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream' }, body: sse(text) });
   });
 
@@ -101,7 +110,10 @@ try {
   assert.equal(await page.getByLabel('Titre de la présentation').inputValue(), fakeDeck.title);
   assert.equal(apiBody.model, 'claude-opus-5-5');
   assert.equal(apiBody.fallbacks, 'default');
-  assert.equal(apiBody.output_config.format.type, 'json_schema');
+  assert.equal(strictBody?.output_config.format.type, 'json_schema');
+  assert.deepEqual(calls, ['grammar-400', 'deck-loose']);
+  assert.equal(apiBody.output_config.format, undefined);
+  assert.ok(apiBody.system.includes('schéma JSON'));
   assert.equal(await page.locator('.rail-item').count(), 5);
   // Un deck de plusieurs frames s'ouvre sur la toile ; on entre dans la frame courante.
   await page.locator('.canvas .cv-frame').first().waitFor();

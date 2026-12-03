@@ -229,3 +229,25 @@ describe('divers', () => {
     expect(sanitize('<div>a</div><div>b <strong>c</strong><span>d</span></div>')).toBe('a<br>b <b>c</b>d');
   });
 });
+
+describe('sorties structurées', () => {
+  it('schéma sans énumération d’icônes (grammaire compacte)', async () => {
+    const { betaZodOutputFormat } = await import('@anthropic-ai/sdk/helpers/beta/zod');
+    const { AiDeckSchema } = await import('../../src/ai/schema');
+    const s = JSON.stringify((betaZodOutputFormat(AiDeckSchema) as unknown as { schema: unknown }).schema);
+    expect(s).not.toContain('Lightbulb');
+    expect(s.length).toBeLessThan(5000);
+  });
+  it('lit une réponse JSON libre et la valide', async () => {
+    const { parseLoose, SYSTEM } = await import('../../src/ai/generate');
+    const { AiOneFrameSchema, toFrame } = await import('../../src/ai/schema');
+    const frame = { layout: 'stack', shape: 'rect', tone: 'default', valign: 'center', imageIdea: null, notes: 'n', build: false,
+      blocks: [{ type: 'cards', variant: 'icons', items: [{ icon: 'Inconnue', title: 'A', text: 'b' }] }] };
+    const out = parseLoose(AiOneFrameSchema, 'Voici :\n```json\n' + JSON.stringify({ frame }) + '\n```');
+    expect(out).not.toBeNull();
+    const b = toFrame(out!.frame).blocks[0];
+    expect(b?.type === 'cards' && b.items[0]?.icon).toBe('Sparkles');
+    expect(parseLoose(AiOneFrameSchema, '{"frame":{}}')).toBeNull();
+    expect(SYSTEM).toContain('Lightbulb');
+  });
+});

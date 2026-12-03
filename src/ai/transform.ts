@@ -1,13 +1,12 @@
 // Transformations IA d'une présentation existante ou importée : refonte visuelle, restructuration,
 // mode Prezi (thèmes zoomables), enrichissement. Le résultat est un deck complet à prévisualiser
 // avant application ; rien n'est modifié tant que l'utilisateur ne valide pas.
-import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { z } from 'zod';
 import { block, newFrame, stripTags, type Deck, type Frame } from '../core/model';
 import { arrange, nextSlot } from '../core/arrange';
 import { orderedFrames } from '../core/ops';
 import type { Settings } from '../core/settings';
-import { AiError, SYSTEM, client, explain } from './generate';
+import { AiError, askStructured, explain } from './generate';
 import { AiDeckSchema, AiFrameSchema, AiOneFrameSchema, fromFrame, toFrame, type AiFrame } from './schema';
 
 export type TransformKind = 'restyle' | 'restructure' | 'prezi' | 'enrich';
@@ -87,23 +86,11 @@ function gist(f: Frame): string {
 }
 
 async function ask<S extends z.ZodType>(settings: Settings, schema: S, user: string, maxTokens: number, effort: Settings['effort'], signal?: AbortSignal): Promise<z.infer<S>> {
-  const stream = client(settings).beta.messages.stream(
-    {
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      model: settings.model,
-      max_tokens: maxTokens,
-      output_config: { effort, format: betaZodOutputFormat(schema) },
-      system: SYSTEM,
-      messages: [{ role: 'user', content: user }],
-    },
-    { signal },
-  );
-  const msg = await stream.finalMessage();
-  if (msg.stop_reason === 'refusal') throw new AiError('Le modèle a refusé cette transformation.');
-  if (msg.stop_reason === 'max_tokens') throw new AiError('Réponse trop longue. Transforme moins de frames à la fois.');
-  if (msg.parsed_output == null) throw new AiError('Réponse illisible. Réessaie.');
-  return msg.parsed_output as z.infer<S>;
+  const { out, stop } = await askStructured(settings, schema, { maxTokens, effort, user, signal });
+  if (stop === 'refusal') throw new AiError('Le modèle a refusé cette transformation.');
+  if (stop === 'max_tokens') throw new AiError('Réponse trop longue. Transforme moins de frames à la fois.');
+  if (out == null) throw new AiError('Réponse illisible. Réessaie.');
+  return out;
 }
 
 /** Exécute des tâches avec un nombre limité d'appels simultanés. */

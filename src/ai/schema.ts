@@ -7,7 +7,9 @@ import type { Arrangement } from '../core/arrange';
 // Schéma des sorties structurées. Champs toujours présents (null quand inutiles),
 // pas de contraintes numériques (non garanties) : les bornes sont appliquées à la conversion.
 
-const Icon = z.enum(ICON_NAMES as [string, ...string[]]);
+// Nom d'icône libre : une énumération de 147 valeurs rend la grammaire compilée trop grosse
+// (erreur 400 « compiled grammar is too large »). La liste est dans la consigne, `icon()` corrige.
+const Icon = z.string();
 
 const AiBlock = z.union([
   z.object({ type: z.literal('heading'), text: z.string(), level: z.enum(['1', '2', '3']), kicker: z.string().nullable() }),
