@@ -12,6 +12,9 @@ React 19 + TypeScript + Vite, PWA ordinateur et tablette, 100 % client.
 - `src/ui/` : `FrameView.tsx` (rendu 1280 x 720 ou rond 720 x 720, ajustement auto, `ElemView`, `ScaledFrame`), `blocks.tsx` (`BlockView`, `Icon`), `Editable.tsx`, `decor.ts`, `Chart.tsx`, `icons.ts` (`ICONS` proposées, `UI_ICONS`), `frame.css`, `app.css`.
 - `src/export/` : `capture.ts` (rendu hors écran puis lecture du DOM via `data-x`), `scene.ts` (types, couleurs), `pptx.ts` (`scenesToPptx`, post-traitement XML : transitions, apparitions par étape `MS_S<étape>_<n>`), `standalone.ts` (`exportHtml`, `exportPdf` via jsPDF), `player.js` (lecteur autonome, importé en `?raw`).
 - `src/live/` : `protocol.ts`, `host.ts` (PeerJS), `remote.ts` (télécommande, jeton secret).
+- `src/platform/` : `types.ts` (`Platform`, commandes), `index.ts` (`initPlatform`, `platform`), `web.ts`, `desktop.ts` (pont `window.menelikNative`, `bridge.ts`), `android.ts` (Capacitor, plugin natif `Menelik`), `files.ts` (.menelik : ouvrir, enregistrer, enregistrement auto), `save.ts` (`saveBlob` pour tous les exports), `commands.ts` (menus natifs, `useCommand`), `notify.ts` (toasts), `release.ts` (versions GitHub), `NativeShell.tsx`.
+- `electron/` : `main.ts` (protocole `app://menelik`, IPC validé, menus, `safeStorage`, electron-updater), `preload.ts`. Empaqueté par `vite.electron.config.ts` ; installeurs `electron-builder.yml`.
+- `android/` : projet Capacitor ; `MenelikPlugin.java` (coffre Keystore, lecture `content://`, liens). Version lue dans package.json.
 - `src/core/rehearsal.ts` : chrono par frame, objectif, rythme (pur).
 - `src/features/` : home (`ImportDialog`), wizard, transform (`TransformPanel`, `TransformPreview`), editor (`Editor` avec panneaux repliables, `FrameRail` parcours, `SlideStage`, `ElemLayer`, `CanvasView` vol de caméra `flyTo`, `Inspector`, `BlockProps`, `pickers`, `fields`), present (`Present` modes normal, console, audience, rehearse ; `PresenterView`, `Rehearse`, `sync.ts` BroadcastChannel, `camera.ts`), images (`FillImages`), remote (`#/remote/<id>/<jeton>`), audience (`#/join/<id>`), fenêtre public `#/screen/<deckId>/<i>`, settings.
 
@@ -23,9 +26,10 @@ React 19 + TypeScript + Vite, PWA ordinateur et tablette, 100 % client.
 - Appels IA : SDK `@anthropic-ai/sdk`, `beta.messages.stream`, sorties structurées zod, `fallbacks: 'default'`. Modèle par défaut `claude-opus-5-5`.
 - Schéma Dexie : ne jamais modifier une version existante (version 3 : table `images`).
 - Sélecteurs zustand : jamais `?? []` ou `?? {}` (nouvelle référence, boucle de rendu) ; utiliser une constante.
-- Toute nouvelle dépendance : entrée dans `docs/DECISIONS.md`.
+- Toute nouvelle dépendance : entrée dans `docs/DECISIONS.md`, en `devDependencies` (l’installeur n’embarque pas `node_modules`).
+- Exports et sauvegardes : toujours `saveBlob` (jamais de lien de téléchargement direct). Accès disque : seulement via `platform.files`.
 
 ## Commandes
 
 `npm test`, `npm run typecheck`, `npm run build`, `npm run test:e2e`, `npm run test:live`.
-En cloud : `PLAYWRIGHT_PATH=$(npm root -g)/playwright npm run test:e2e`. Vérifier un .pptx : `PPTX_OUT=dossier npx vitest run tests/unit/pptx.test.ts` puis `soffice --headless --convert-to pdf`. L’export réel se vérifie avec le parcours E2E (`tests/e2e/out/export.pptx`).
+En cloud : `PLAYWRIGHT_PATH=$(npm root -g)/playwright npm run test:e2e`. Bureau : `npm run build && npm run electron:build` puis `xvfb-run -a npm run test:desktop`. Android : `npm run android:apk` (SDK dans `/opt/android-sdk` si installé, pas d’émulateur en cloud). Vérifier un .pptx : `PPTX_OUT=dossier npx vitest run tests/unit/pptx.test.ts` puis `soffice --headless --convert-to pdf`. L’export réel se vérifie avec le parcours E2E (`tests/e2e/out/export.pptx`).

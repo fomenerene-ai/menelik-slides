@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Menelik Slides</string>
+    <string name="title_activity_main">Menelik Slides</string>
+    <string name="package_name">app.menelik.slides</string>
+    <string name="custom_url_scheme">app.menelik.slides</string>
+</resources>

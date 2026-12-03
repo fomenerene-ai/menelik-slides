@@ -4,7 +4,11 @@ import { uid, type Elem } from '../../core/model';
 import { mapElems, removeBlock, removeFrame } from '../../core/ops';
 import { useStore } from '../../core/store';
 import { deckToJson } from '../../core/io';
-import { download, exportPptx, fileName } from '../../export/pptx';
+import { exportPptx, fileName } from '../../export/pptx';
+import { saveBlob } from '../../platform/save';
+import { useCommand } from '../../platform/commands';
+import { saveDeckFile } from '../../platform/files';
+import { platform } from '../../platform/index';
 import { FrameView } from '../../ui/FrameView';
 import { Icon } from '../../ui/blocks';
 import { useLogo, useTheme } from '../../ui/hooks';
@@ -33,6 +37,48 @@ function readPanels(): { rail: boolean; insp: boolean } {
   } catch {
     return { rail: true, insp: true };
   }
+}
+
+/** Fichier lié : nom, état d'enregistrement, ou bouton « Enregistrer » pour un brouillon. */
+function FileChip() {
+  const filePath = useStore((s) => s.filePath);
+  const dirty = useStore((s) => !!s.deck && s.deck.updatedAt > s.fileSavedAt);
+  if (!platform.files) return null;
+  if (!filePath)
+    return (
+      <button className="file-chip draft" onClick={() => void saveDeckFile(true)} title={`Enregistrer dans un fichier .menelik (${platform.files.where})`}>
+        <Icon name="Save" size={15} /> <span className="hide-narrow">Enregistrer</span>
+      </button>
+    );
+  const name = filePath.split(/[\\/]/).pop() ?? filePath;
+  return (
+    <button className={`file-chip ${dirty ? 'dirty' : ''}`} onClick={() => platform.files?.reveal?.(filePath)} title={`${filePath}${dirty ? ' (enregistrement…)' : ' (enregistré)'}`}>
+      <Icon name={dirty ? 'LoaderCircle' : 'CircleCheck'} size={14} /> <span className="hide-narrow">{name}</span>
+    </button>
+  );
+}
+
+/** Menus natifs : chaque commande appelle la même action que le bouton correspondant. */
+function EditorCommands(p: { exportFile: (k: 'pptx' | 'html' | 'pdf') => void; print: () => void; present: (mode?: 'console' | 'rehearse') => void; togglePanel: (k: 'rail' | 'insp') => void }) {
+  useCommand('save', () => void saveDeckFile(false));
+  useCommand('saveAs', () => void saveDeckFile(true));
+  useCommand('export:pptx', () => p.exportFile('pptx'));
+  useCommand('export:pdf', () => p.exportFile('pdf'));
+  useCommand('export:html', () => p.exportFile('html'));
+  useCommand('print', p.print);
+  useCommand('undo', () => (isTyping(document.activeElement) ? document.execCommand('undo') : useStore.getState().undo()));
+  useCommand('redo', () => (isTyping(document.activeElement) ? document.execCommand('redo') : useStore.getState().redo()));
+  useCommand('view:canvas', () => useStore.getState().setView('canvas'));
+  useCommand('view:slide', () => {
+    const st = useStore.getState();
+    if (st.view === 'canvas' && st.frameId) st.focusFrame(st.frameId, true);
+  });
+  useCommand('panel:rail', () => p.togglePanel('rail'));
+  useCommand('panel:insp', () => p.togglePanel('insp'));
+  useCommand('present', () => p.present());
+  useCommand('present:console', () => p.present('console'));
+  useCommand('present:rehearse', () => p.present('rehearse'));
+  return null;
 }
 
 export function Editor() {
@@ -66,6 +112,15 @@ export function Editor() {
   const [transforming, setTransforming] = useState(false);
   const [filling, setFilling] = useState(false);
   const sel = useStore((s) => s.sel);
+  const deckTitle = deck?.title;
+
+  // Titre de la fenêtre (onglet du navigateur, barre de titre sur ordinateur).
+  useEffect(() => {
+    document.title = deckTitle ? `${deckTitle} · Menelik Slides` : 'Menelik Slides';
+    return () => {
+      document.title = 'Menelik Slides';
+    };
+  }, [deckTitle]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -170,7 +225,7 @@ export function Editor() {
           : kind === 'html'
             ? await (await import('../../export/standalone')).exportHtml(deck, theme, { logo, onProgress })
             : await (await import('../../export/standalone')).exportPdf(deck, theme, { logo, onProgress });
-      download(blob, fileName(deck.title, kind));
+      void saveBlob(blob, fileName(deck.title, kind));
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Export impossible.');
     } finally {
@@ -185,6 +240,7 @@ export function Editor() {
           <span className="logo-mark">M</span>
         </button>
         <input className="title-in" value={deck.title} aria-label="Titre de la présentation" onChange={(e) => update((d) => ({ ...d, title: e.target.value }), { coalesce: 'title' })} />
+        <FileChip />
         <IconBtn icon="Undo2" label="Annuler (Ctrl+Z)" onClick={undo} disabled={!canUndo} />
         <IconBtn icon="Redo2" label="Rétablir (Ctrl+Maj+Z)" onClick={redo} disabled={!canRedo} />
         <div className="grow" />
@@ -241,7 +297,7 @@ export function Editor() {
                 className="menu-item"
                 onClick={() => {
                   setMenu(false);
-                  download(new Blob([deckToJson(deck)], { type: 'application/json' }), fileName(deck.title, 'json'));
+                  void saveBlob(new Blob([deckToJson(deck)], { type: 'application/json' }), fileName(deck.title, 'json'));
                 }}
               >
                 <Icon name="FileJson" size={18} /> Sauvegarde (.json)
@@ -281,6 +337,15 @@ export function Editor() {
           )}
         </div>
       </header>
+      <EditorCommands
+        exportFile={(k) => void exportFile(k)}
+        print={() => setPrinting(true)}
+        present={(mode) => {
+          if (mode === 'console') void saveDeck(deck).then(() => openAudienceWindow(deck.id, start));
+          go({ name: 'present', deckId: deck.id, start: mode === 'rehearse' ? 0 : start, ...(mode ? { mode } : {}) });
+        }}
+        togglePanel={togglePanel}
+      />
       {(busy || err) && (
         <div className={`banner ${err ? 'err' : ''}`} role="status">
           {busy || err}

@@ -20,7 +20,7 @@ export function deckToJson(deck: Deck): string {
 }
 
 /** Lit un fichier exporté (V1 ou V2) ; renvoie un nouveau deck ou lève une erreur lisible. */
-export function deckFromJson(text: string): Deck {
+export function deckFromJson(text: string, opts?: { keepId?: boolean }): Deck {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -33,5 +33,6 @@ export function deckFromJson(text: string): Deck {
   const d = upgrade(body);
   const now = Date.now();
   // Identifiants de frames conservés pour garder les liens et le parcours.
+  if (opts?.keepId && typeof d.id === 'string' && d.id) return { ...d, canvas: d.canvas ?? { elements: [] }, createdAt: d.createdAt || now, updatedAt: d.updatedAt || now };
   return { ...d, id: uid(), canvas: d.canvas ?? { elements: [] }, createdAt: now, updatedAt: now };
 }

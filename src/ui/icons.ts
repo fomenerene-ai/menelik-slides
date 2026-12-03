@@ -204,6 +204,11 @@ import {
   PanelLeft,
   PanelRight,
   EllipsisVertical,
+  CircleAlert,
+  FolderOpen,
+  Save,
+  HardDrive,
+  LoaderCircle,
 } from 'lucide-react';
 
 export const ICONS: Record<string, LucideIcon> = {
@@ -566,4 +571,9 @@ export const UI_ICONS: Record<string, LucideIcon> = {
   PanelLeft,
   PanelRight,
   EllipsisVertical,
+  CircleAlert,
+  FolderOpen,
+  Save,
+  HardDrive,
+  LoaderCircle,
 };

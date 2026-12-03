@@ -8,7 +8,10 @@ import { imageFileToDataUrl } from '../../ui/media';
 import { ScaledFrame } from '../../ui/FrameView';
 import { pickFile } from '../../ui/hooks';
 import { listDecks, saveDeck } from '../../core/db';
-import { download } from '../../export/pptx';
+import { saveBlob } from '../../platform/save';
+import { platform } from '../../platform/index';
+
+const whereKeys = () => (platform.secrets ? `dans le ${platform.secrets.label}` : 'dans ce navigateur');
 import { deckFromJson, FILE_FORMAT } from '../../core/io';
 
 export function SettingsPage() {
@@ -34,7 +37,7 @@ export function SettingsPage() {
   const backupAll = async () => {
     const decks = await listDecks();
     const blob = new Blob([JSON.stringify({ format: FILE_FORMAT, decks }, null, 2)], { type: 'application/json' });
-    download(blob, `menelik-slides-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`);
+    void saveBlob(blob, `menelik-slides-sauvegarde-${new Date().toISOString().slice(0, 10)}.json`);
   };
 
   const restore = async () => {
@@ -77,7 +80,7 @@ export function SettingsPage() {
             <span className="muted small">{test}</span>
           </div>
           <p className="note" style={{ marginTop: 14 }}>
-            Crée une clé dédiée sur console.anthropic.com et fixe une limite de dépense mensuelle. La clé reste dans ce navigateur : elle n’est jamais exportée et n’est envoyée qu’à api.anthropic.com.
+            Crée une clé dédiée sur console.anthropic.com et fixe une limite de dépense mensuelle. La clé est rangée {whereKeys()} : elle n’est jamais exportée et n’est envoyée qu’à api.anthropic.com.
             Une présentation de 12 slides coûte en général quelques centimes.
           </p>
           <div className="row">
@@ -101,7 +104,7 @@ export function SettingsPage() {
         <section className="card">
           <h2 style={{ marginTop: 0 }}>Images</h2>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Les illustrations dessinées par Claude utilisent ta clé Anthropic. Les deux clés ci-dessous sont facultatives, restent dans ce navigateur et ne
+            Les illustrations dessinées par Claude utilisent ta clé Anthropic. Les deux clés ci-dessous sont facultatives, rangées {whereKeys()}, et ne
             sont envoyées qu’à leur service.
           </p>
           <KeyField
@@ -188,7 +191,11 @@ export function SettingsPage() {
 
         <section className="card">
           <h2 style={{ marginTop: 0 }}>Sauvegarde</h2>
-          <p className="muted">Les présentations sont stockées dans ce navigateur. Vider les données du site les efface : sauvegarde régulièrement.</p>
+          <p className="muted">
+            {platform.files
+              ? `Tes présentations sont des fichiers .menelik (par défaut dans ${platform.files.where}). Les brouillons non enregistrés restent dans l’application : exporte-les ici si besoin.`
+              : 'Les présentations sont stockées dans ce navigateur. Vider les données du site les efface : sauvegarde régulièrement.'}
+          </p>
           <div className="row">
             <button className="btn" onClick={backupAll}>Exporter toutes les présentations</button>
             <button className="btn" onClick={restore}>Importer une sauvegarde</button>

@@ -39,6 +39,11 @@ interface State {
   camTarget: { id: string; enter: boolean; seq: number } | null;
   /** Frame d'où l'on revient quand la toile s'ouvre (zoom arrière animé). */
   backFrom: string | null;
+  /** Fichier .menelik lié à la présentation ouverte (ordinateur, tablette). */
+  filePath: string | null;
+  /** Dernière écriture réussie du fichier (comparée à deck.updatedAt). */
+  fileSavedAt: number;
+  setFile: (path: string | null, savedAt?: number) => void;
   go: (r: Route) => void;
   setSettings: (patch: Partial<Settings>) => void;
   openDeck: (d: Deck, view?: View) => void;
@@ -93,6 +98,9 @@ export const useStore = create<State>((set, get) => ({
   clipboard: null,
   camTarget: null,
   backFrom: null,
+  filePath: null,
+  fileSavedAt: 0,
+  setFile: (filePath, savedAt) => set({ filePath, fileSavedAt: savedAt ?? Date.now() }),
   go: (route) => set({ route }),
   setSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
@@ -100,7 +108,7 @@ export const useStore = create<State>((set, get) => ({
     set({ settings });
   },
   // La toile est l'écran principal ; une présentation d'une seule frame s'ouvre directement dessus.
-  openDeck: (deck, view) => set({ deck, frameId: deck.path[0] ?? deck.frames[0]?.id ?? null, sel: { kind: 'none' }, past: [], future: [], view: view ?? (deck.frames.length > 1 ? 'canvas' : 'slide'), backFrom: null, camTarget: null }),
+  openDeck: (deck, view) => set({ deck, frameId: deck.path[0] ?? deck.frames[0]?.id ?? null, sel: { kind: 'none' }, past: [], future: [], view: view ?? (deck.frames.length > 1 ? 'canvas' : 'slide'), backFrom: null, camTarget: null, filePath: null, fileSavedAt: 0 }),
   focusFrame: (id, enter = false) => set((s) => ({ frameId: id, sel: { kind: 'frames', ids: [id] }, camTarget: { id, enter, seq: (s.camTarget?.seq ?? 0) + 1 } })),
   update: (fn, opts) => {
     const cur = get().deck;

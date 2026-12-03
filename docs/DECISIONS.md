@@ -23,6 +23,8 @@
 | `@fontsource-variable/*`, `@fontsource/*` (14 familles) | Polices des thèmes embarquées, hors ligne, rendu identique partout |
 | `lucide-react` | Icônes (licence ISC), importées une à une pour limiter le poids |
 | `pdfjs-dist` | Import PDF (Mozilla, Apache-2.0) : texte positionné et rendu des pages en images. Chargé à la demande, worker séparé |
+| `electron`, `electron-builder`, `electron-updater` | Application de bureau : Chromium embarqué (rendu identique aux tests), installeurs Windows, macOS, Linux, mises à jour depuis GitHub Releases |
+| `@capacitor/core`, `cli`, `android`, `app`, `filesystem`, `share` (8.x) | Application Android : même interface en WebView, fichiers Documents, partage des exports, fichiers reçus, bouton retour |
 | `jspdf` | Export PDF direct (MIT) : une page par frame, image du rendu réel plus calque de texte invisible (sélection, recherche). Chargé à la demande |
 
 ## Choix
@@ -127,3 +129,33 @@ transformations disponibles à l’import et dans l’éditeur, sur toute la pr�
 - **Accueil vitrine** : grande accroche, trois actions, puis « Mes présentations » en grandes cartes ; le survol
   feuillette le parcours (aperçu animé), dates relatives, menu ⋯. Modèles feuilletables de la même façon.
 - Aucune nouvelle dépendance.
+
+## Applications locales : ordinateur et Android (3 décembre 2026)
+
+- **Electron plutôt que Tauri** pour l’ordinateur : Chromium embarqué, donc rendu, export PPTX (mesure du DOM)
+  et PDF identiques à la version web testée. Installeur plus lourd (environ 130 Mo), assumé.
+- **Capacitor 8 plutôt que 9** pour Android : la 9.0.0 date du 2 décembre 2026 ; les plugins s’alignent encore.
+  Passage prévu quand l’écosystème suit.
+- **Toutes les dépendances en `devDependencies`** : Vite empaquette l’interface, et le processus principal Electron
+  (avec electron-updater) est empaqueté par `vite.electron.config.ts`. L’installeur n’embarque aucun `node_modules`.
+- **Couche `src/platform`** : une seule interface (`Platform`) pour web, ordinateur et Android ; l’interface ne
+  connaît que `platform.files`, `platform.secrets`, `platform.saveExport`, les commandes et les mises à jour.
+  Le code Android est chargé seulement dans l’application Android.
+- **Format .menelik** : le JSON de sauvegarde existant (`menelik-slides/2`), images incluses. Réouvrir un fichier
+  garde l’identifiant de la présentation (copie de travail et récents cohérents) ; importer en crée un nouveau.
+  La bibliothèque IndexedDB reste la copie de travail (fenêtre public, mode présentateur, brouillons).
+- **Sécurité Electron** : `contextIsolation`, `sandbox`, pas de Node dans l’interface, protocole `app://menelik`
+  (origine stable, pas de `file://`). Le processus principal n’accepte de lire ou d’écrire que les fichiers choisis
+  par la personne (dialogue, double-clic, récents) et seulement en `.menelik` ; liens externes vers le navigateur ;
+  permissions limitées (écrans multiples, plein écran, caméra).
+- **Clés** : `safeStorage` d’Electron (Trousseau, DPAPI, libsecret ou KWallet) ; sous Linux sans trousseau,
+  l’application le signale au lieu de prétendre chiffrer. Android : plugin natif maison (`MenelikPlugin.java`,
+  AES-GCM, clé dans l’Android Keystore), plutôt qu’un plugin tiers qui tirait iOS et d’autres dépendances.
+- **Android** : fichiers dans Documents/Menelik Slides (accessible depuis l’application Fichiers), sélection par
+  le sélecteur système, fichiers reçus (`content://`) copiés dans ce dossier car non modifiables sur place.
+- **Mises à jour** : electron-updater sur GitHub Releases (Windows, Linux). macOS : installation automatique
+  impossible sans signature Apple, donc bandeau avec lien. Android : comparaison avec la dernière version
+  GitHub et téléchargement de l’APK.
+- **Signatures** : pas de certificat Windows ni Apple pour l’instant (avertissement au premier lancement).
+  APK signé par une clé fournie en secrets GitHub, jamais versionnée.
+- **Icône** refaite dans la nouvelle identité (M blanc sur dégradé violet), déclinée PWA, bureau et Android.

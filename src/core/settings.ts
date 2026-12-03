@@ -46,9 +46,55 @@ export function loadSettings(): Settings {
 }
 
 export function storeSettings(s: Settings): void {
+  persistSecrets(s);
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(KEY, JSON.stringify(vault ? withoutSecrets(s) : s));
   } catch {
     // stockage indisponible (navigation privée) : réglages perdus à la fermeture
+  }
+}
+
+/** Clés API : rangées dans le coffre du système quand l'application tourne sur ordinateur ou tablette. */
+export const SECRET_FIELDS = ['apiKey', 'unsplashKey', 'openaiKey'] as const;
+type SecretField = (typeof SECRET_FIELDS)[number];
+
+export interface SecretStore {
+  get(name: SecretField): Promise<string>;
+  set(name: SecretField, value: string): Promise<void>;
+}
+
+let vault: SecretStore | null = null;
+const written = new Map<SecretField, string>();
+
+function withoutSecrets(s: Settings): Settings {
+  const copy: Settings = { ...s, apiKey: '' };
+  delete copy.unsplashKey;
+  delete copy.openaiKey;
+  return copy;
+}
+
+/** Branche le coffre, récupère les clés et y déplace celles encore stockées en clair. */
+export async function attachSecretStore(store: SecretStore, current: Settings): Promise<Settings> {
+  vault = store;
+  const next: Settings = { ...current };
+  for (const k of SECRET_FIELDS) {
+    const stored = await store.get(k).catch(() => '');
+    const plain = current[k] ?? '';
+    if (plain && plain !== stored) await store.set(k, plain);
+    const v = plain || stored;
+    written.set(k, v);
+    if (v) next[k] = v;
+  }
+  storeSettings(next);
+  return next;
+}
+
+function persistSecrets(s: Settings) {
+  if (!vault) return;
+  for (const k of SECRET_FIELDS) {
+    const v = s[k] ?? '';
+    if (written.get(k) === v) continue;
+    written.set(k, v);
+    void vault.set(k, v).catch(() => undefined);
   }
 }

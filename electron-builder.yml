@@ -1,0 +1,60 @@
+# Installeurs de bureau : Windows (NSIS), macOS (DMG + ZIP pour les mises à jour), Linux (AppImage, deb).
+appId: app.menelik.slides
+productName: Menelik Slides
+copyright: Menelik Slides
+artifactName: Menelik-Slides-${version}-${os}-${arch}.${ext}
+directories:
+  output: release
+  buildResources: build
+# Rien de node_modules : l'interface et le processus principal sont déjà empaquetés par Vite.
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - '!dist/sw.js'
+asar: true
+npmRebuild: false
+electronLanguages: [fr, en-US]
+fileAssociations:
+  - ext: menelik
+    name: Présentation Menelik Slides
+    description: Présentation Menelik Slides
+    mimeType: application/x-menelik-slides
+    role: Editor
+publish:
+  provider: github
+  owner: fomenerene-ai
+  repo: menelik-slides
+  releaseType: release
+win:
+  target: [nsis]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Menelik Slides
+  language: '1036'
+mac:
+  target:
+    - target: dmg
+      arch: [arm64, x64]
+    - target: zip
+      arch: [arm64, x64]
+  category: public.app-category.productivity
+  # Sans certificat Apple : signature ad hoc (l'app s'ouvre via clic droit > Ouvrir la première fois).
+  identity: '-'
+  hardenedRuntime: false
+  extendInfo:
+    LSApplicationCategoryType: public.app-category.productivity
+dmg:
+  title: Menelik Slides
+linux:
+  target: [AppImage, deb]
+  syncDesktopName: true
+  category: Office
+  maintainer: Menelik Slides
+  synopsis: Présentations sur toile infinie
+  mimeTypes: [application/x-menelik-slides]
+deb:
+  depends: [libnotify4, libxtst6, libnss3, libsecret-1-0]

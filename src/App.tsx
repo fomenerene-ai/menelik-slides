@@ -8,6 +8,7 @@ import { SettingsPage } from './features/settings/Settings';
 import { Audience } from './features/audience/Audience';
 import { Remote } from './features/remote/Remote';
 import { getDeck } from './core/db';
+import { NativeShell } from './platform/NativeShell';
 
 function routeFromHash() {
   const m = location.hash.match(/^#\/join\/([\w-]+)$/);
@@ -30,7 +31,6 @@ async function openScreen(): Promise<boolean> {
 }
 
 export function App() {
-  const route = useStore((s) => s.route);
   const go = useStore((s) => s.go);
 
   useEffect(() => {
@@ -44,6 +44,16 @@ export function App() {
     return () => window.removeEventListener('hashchange', apply);
   }, [go]);
 
+  return (
+    <>
+      <Screen />
+      <NativeShell />
+    </>
+  );
+}
+
+function Screen() {
+  const route = useStore((s) => s.route);
   switch (route.name) {
     case 'home':
       return <Home />;
@@ -59,5 +69,7 @@ export function App() {
       return <Audience peerId={route.peerId} />;
     case 'remote':
       return <Remote peerId={route.peerId} token={route.token} />;
+    default:
+      return null;
   }
 }

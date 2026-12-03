@@ -51,6 +51,34 @@ où la caméra zoome d’une idée à l’autre.
 
 Installer sur tablette : ouvrir l’adresse dans Chrome, menu ⋮, **Installer l’application**.
 
+## Applications locales
+
+Mêmes fonctions que la version web, plus les fichiers sur le disque. Téléchargement :
+[dernière version](https://github.com/fomenerene-ai/menelik-slides/releases/latest).
+
+| Système | Fichier | Première ouverture |
+| --- | --- | --- |
+| Windows 10 et 11 | `Menelik-Slides-x.y.z-win-x64.exe` | SmartScreen peut avertir (application non signée) : **Informations complémentaires**, **Exécuter quand même** |
+| macOS (Apple Silicon ou Intel) | `.dmg` (`arm64` ou `x64`) | Glisser dans Applications, puis clic droit, **Ouvrir** (pas de certificat Apple) |
+| Linux | `.AppImage` (rendre exécutable) ou `.deb` | Aucune |
+| Tablette Android 7 et plus | `Menelik-Slides-x.y.z-android.apk` | Autoriser l’installation depuis le navigateur ou le gestionnaire de fichiers |
+
+- **Fichiers .menelik** : Fichier, Ouvrir ou Enregistrer (Ctrl+O, Ctrl+S, Ctrl+Maj+S), double-clic dans
+  l’explorateur, fichiers récents sur l’accueil. Une fois lié à un fichier, chaque modification y est écrite
+  automatiquement. Images comprises : un fichier suffit pour transmettre une présentation.
+  Sur Android, les fichiers sont rangés dans **Documents/Menelik Slides** ; un .menelik reçu par messagerie
+  s’ouvre avec **Ouvrir avec Menelik Slides** (une copie est rangée dans ce dossier).
+- **Brouillons** : une présentation jamais enregistrée reste dans l’application, en section « Brouillons non
+  enregistrés », jusqu’au premier enregistrement.
+- **Clés API** : rangées dans le coffre du système (Trousseau macOS, DPAPI Windows, trousseau GNOME ou KDE,
+  Keystore Android), plus dans le stockage du navigateur. Les clés saisies avant sont déplacées automatiquement.
+- **Exports** : PowerPoint, PDF et HTML s’enregistrent là où tu choisis (sur Android : Documents/Menelik Slides/Exports),
+  puis **Ouvrir**, **Afficher dans le dossier** ou **Partager**.
+- **Menus** : Fichier, Édition, Affichage (Toile Ctrl+1, Frame Ctrl+2, panneaux), Présentation (F5, Maj+F5
+  mode présentateur, Alt+F5 répétition), Aide.
+- **Mises à jour** : Windows et Linux (AppImage) téléchargent la nouvelle version en arrière-plan, puis proposent
+  de redémarrer. macOS et Android affichent un bandeau avec le lien de téléchargement.
+
 ### Raccourcis
 
 | Éditeur | Action |
@@ -105,6 +133,23 @@ npm run test:live    # quiz en direct réel entre deux onglets (internet requis)
 ```
 
 En cloud Claude Code : préfixer les tests E2E par `PLAYWRIGHT_PATH=$(npm root -g)/playwright`.
+
+Applications locales :
+
+```bash
+npm run desktop          # construit puis lance l’application Electron
+npm run dist:desktop     # installeurs du système courant dans release/
+npm run test:desktop     # parcours Electron (Linux sans écran : xvfb-run -a npm run test:desktop)
+npm run android:sync     # copie le build dans android/ (Capacitor)
+npm run android:apk      # APK de test (Android SDK et JDK 21 requis)
+node scripts/make-icons.mjs && node scripts/make-android-assets.mjs   # icônes depuis public/icons/icon.svg
+```
+
+Publier une version : monter `version` dans package.json, pousser l’étiquette `vX.Y.Z`.
+`.github/workflows/release.yml` construit Windows, macOS et Linux, joint l’APK et publie la version GitHub
+qu’interrogent les mises à jour. APK signé : secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` (sans eux, la CI produit seulement un APK de test, non publié).
+Garder la même clé : Android refuse une mise à jour signée par une autre.
 Galerie visuelle en développement : `http://localhost:5176/tests/visual/gallery.html?t=pitch&theme=neon`
 (`t` = identifiant de modèle ou `presets`).
 
@@ -120,7 +165,11 @@ Galerie visuelle en développement : `http://localhost:5176/tests/visual/gallery
 - Import PDF : le texte d’un PDF scanné n’est pas reconnu (chaque page est importée en image). Word : les zones de
   texte flottantes et les en-têtes ou pieds de page sont ignorés.
 - Import d’une page web : la page doit être publique ; certains sites refusent la lecture automatique.
-- Les présentations sont stockées dans le navigateur (IndexedDB). Sauvegarder via **Réglages, Exporter**.
+- Version web : les présentations sont stockées dans le navigateur (IndexedDB). Sauvegarder via **Réglages, Exporter**.
+- Applications locales non signées : avertissement au premier lancement (Windows, macOS) ; sur macOS, la mise
+  à jour se télécharge à la main. Linux sans trousseau (ni GNOME Keyring ni KWallet) : les clés restent en clair
+  dans le profil de l’application, et les Réglages l’indiquent.
+- Android : le mode présentateur à deux écrans et l’impression ne sont pas disponibles.
 - Fichier HTML autonome : les photos Unsplash restent liées à Unsplash (leurs règles l’imposent) et demandent
   internet ; tout le reste est embarqué. Vidéos YouTube ou Vimeo : internet requis aussi.
 - Deuxième écran : placement automatique sur l’autre écran avec Chrome ou Edge seulement.

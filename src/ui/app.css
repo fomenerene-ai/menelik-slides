@@ -535,3 +535,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .rm-btn { height: 120px; border-radius: 18px; border: 1px solid var(--c-line); background: var(--c-panel); color: var(--c-text); display: grid; place-items: center; cursor: pointer; touch-action: manipulation; }
 .rm-btn.main { background: var(--c-brand); color: #fff; border: 0; }
 .rm-btn:active { transform: scale(.97); }
+
+/* Application locale : fichier lié, notifications, mises à jour */
+.file-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 220px; min-height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--c-line); background: var(--c-panel); color: var(--c-muted); font-size: 12px; cursor: pointer; flex: none; }
+.file-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip svg { color: var(--c-ok); flex: none; }
+.file-chip.dirty svg { color: var(--c-muted); animation: spin 1s linear infinite; }
+.file-chip.draft { color: var(--c-text); border-color: color-mix(in srgb, var(--c-brand) 50%, var(--c-line)); background: var(--c-soft); }
+.file-chip.draft svg { color: color-mix(in srgb, var(--c-brand) 55%, #fff); }
+.file-chip:hover { border-color: var(--c-line-2); color: var(--c-text); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.toasts { position: fixed; right: 16px; bottom: 16px; z-index: 200; display: flex; flex-direction: column; gap: 8px; max-width: min(460px, calc(100vw - 32px)); }
+.toast { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-radius: 14px; background: color-mix(in srgb, var(--c-raise) 92%, transparent); backdrop-filter: blur(14px); border: 1px solid var(--c-line-2); box-shadow: var(--shadow-lg); font-size: 14px; animation: rise2 .3s var(--ease); }
+.toast > svg { flex: none; color: var(--c-ok); }
+.toast.err > svg { color: var(--c-danger); }
+.toast-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+@keyframes rise2 { from { opacity: 0; transform: translateY(10px); } }
+.update-bar { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 150; display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--c-raise) 92%, transparent); backdrop-filter: blur(14px); border: 1px solid var(--c-line-2); box-shadow: var(--shadow-lg); font-size: 14px; white-space: nowrap; max-width: calc(100vw - 24px); overflow-x: auto; }
+.update-bar > svg { color: color-mix(in srgb, var(--c-brand) 55%, #fff); flex: none; }
+.update-bar a { color: var(--c-muted); }
+/* Android : marges de sécurité (encoche, barre de navigation) */
+:root[data-platform='android'] body { box-sizing: border-box; padding: var(--safe-area-inset-top, 0px) var(--safe-area-inset-right, 0px) var(--safe-area-inset-bottom, 0px) var(--safe-area-inset-left, 0px); }
+:root[data-platform='android'] .toasts { bottom: calc(16px + var(--safe-area-inset-bottom, 0px)); }

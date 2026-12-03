@@ -6,7 +6,11 @@ import type { Theme } from '../../core/themes';
 import { useStore } from '../../core/store';
 import { deckToJson } from '../../core/io';
 import { DECK_TEMPLATES, blankDeck, deckFromTemplate, type DeckTemplate } from '../../core/templates';
-import { download, fileName } from '../../export/pptx';
+import { fileName } from '../../export/pptx';
+import { saveBlob } from '../../platform/save';
+import { cachedDeck, openDeckFile, saveDeckFile } from '../../platform/files';
+import { platform } from '../../platform/index';
+import type { RecentFile } from '../../platform/types';
 import { ScaledFrame } from '../../ui/FrameView';
 import { Icon } from '../../ui/blocks';
 import { useLogo, useTheme } from '../../ui/hooks';
@@ -96,6 +100,18 @@ function DeckCard({ deck, onChange }: { deck: Deck; onChange: () => void }) {
               <button className="menu-item" onClick={present}>
                 <Icon name="Play" size={16} /> Présenter
               </button>
+              {platform.files && (
+                <button
+                  className="menu-item"
+                  onClick={async () => {
+                    setMenu(false);
+                    openDeck(deck);
+                    if (await saveDeckFile(true)) onChange();
+                  }}
+                >
+                  <Icon name="Save" size={16} /> Enregistrer dans un fichier
+                </button>
+              )}
               <button
                 className="menu-item"
                 onClick={async () => {
@@ -110,7 +126,7 @@ function DeckCard({ deck, onChange }: { deck: Deck; onChange: () => void }) {
                 className="menu-item"
                 onClick={() => {
                   setMenu(false);
-                  download(new Blob([deckToJson(deck)], { type: 'application/json' }), fileName(deck.title, 'json'));
+                  void saveBlob(new Blob([deckToJson(deck)], { type: 'application/json' }), fileName(deck.title, 'json'));
                 }}
               >
                 <Icon name="Download" size={16} /> Sauvegarder en fichier
@@ -125,6 +141,72 @@ function DeckCard({ deck, onChange }: { deck: Deck; onChange: () => void }) {
                 }}
               >
                 <Icon name="Trash2" size={16} /> Supprimer
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Fichier .menelik récent : aperçu tiré de la copie de travail, ouverture depuis le disque. */
+function FileCard({ file, onChange }: { file: RecentFile; onChange: () => void }) {
+  const [deck, setDeck] = useState<Deck | null>(null);
+  useEffect(() => void cachedDeck(file.deckId).then((d) => setDeck(d ?? null)), [file.deckId]);
+  const theme = useTheme(deck?.themeId ?? 'aurore');
+  const logo = useLogo(deck?.themeId ?? 'aurore');
+  const [menu, setMenu] = useState(false);
+  const frames = useMemo(() => (deck ? previewFrames(orderedFrames(deck).inPath) : []), [deck]);
+  const { i, bind } = useCycle(frames.length);
+  const open = () => void openDeckFile(file.path);
+  const present = async () => {
+    if (await openDeckFile(file.path)) {
+      const st = useStore.getState();
+      if (st.deck) st.go({ name: 'present', deckId: st.deck.id, start: 0 });
+    }
+  };
+  return (
+    <div className="deck-card" {...bind}>
+      <button className="thumb" onClick={open} style={{ background: deck ? theme.canvas.bg : 'var(--c-raise)' }} aria-label={`Ouvrir ${file.title}`}>
+        {deck ? <Preview frames={frames} theme={theme} logo={logo} width={THUMB} i={i} /> : <Icon name="FileText" size={40} />}
+      </button>
+      <button className="dc-play" onClick={() => void present()} title="Présenter" aria-label="Présenter">
+        <Icon name="Play" size={18} />
+      </button>
+      <div className="meta">
+        <div className="grow" style={{ minWidth: 0 }}>
+          <b title={file.path}>{file.title || file.name}</b>
+          <span className="muted small" title={file.path}>
+            {file.name} · ouvert {relTime(file.openedAt)}
+          </span>
+        </div>
+        <div className="sel-wrap" onPointerLeave={() => setMenu(false)}>
+          <button className={`ib ${menu ? 'on' : ''}`} onClick={() => setMenu((m) => !m)} title="Plus d’actions" aria-label="Plus d’actions" aria-expanded={menu}>
+            <Icon name="EllipsisVertical" size={18} />
+          </button>
+          {menu && (
+            <div className="pop menu-up">
+              <button className="menu-item" onClick={open}>
+                <Icon name="Pencil" size={16} /> Ouvrir
+              </button>
+              <button className="menu-item" onClick={() => void present()}>
+                <Icon name="Play" size={16} /> Présenter
+              </button>
+              {platform.files?.reveal && (
+                <button className="menu-item" onClick={() => platform.files?.reveal?.(file.path)}>
+                  <Icon name="FolderOpen" size={16} /> Afficher dans le dossier
+                </button>
+              )}
+              <button
+                className="menu-item"
+                onClick={async () => {
+                  setMenu(false);
+                  await platform.files?.forget(file.path);
+                  onChange();
+                }}
+              >
+                <Icon name="X" size={16} /> Retirer de la liste
               </button>
             </div>
           )}
@@ -158,8 +240,15 @@ export function Home() {
   const hasKey = useStore((s) => !!s.settings.apiKey);
   const footer = useStore((s) => s.settings.footer);
 
-  const refresh = () => void listDecks().then(setDecks);
+  const [recent, setRecent] = useState<RecentFile[]>([]);
+  const refresh = () => {
+    void listDecks().then(setDecks);
+    void platform.files?.recent().then(setRecent);
+  };
   useEffect(refresh, []);
+  // Ordinateur et tablette : les présentations sont des fichiers ; la bibliothèque interne ne garde que les brouillons.
+  const files = platform.files;
+  const linked = useMemo(() => new Set(recent.map((r) => r.deckId)), [recent]);
 
   const openNew = async (d: Deck) => {
     if (footer && !d.footer) d.footer = footer;
@@ -171,8 +260,14 @@ export function Home() {
   const [q, setQ] = useState('');
   const shown = useMemo(() => {
     const k = q.trim().toLowerCase();
-    return !decks || !k ? decks : decks.filter((d) => d.title.toLowerCase().includes(k));
-  }, [decks, q]);
+    const own = files && decks ? decks.filter((d) => !linked.has(d.id)) : decks;
+    return !own || !k ? own : own.filter((d) => d.title.toLowerCase().includes(k));
+  }, [decks, q, files, linked]);
+  const shownRecent = useMemo(() => {
+    const k = q.trim().toLowerCase();
+    return k ? recent.filter((r) => `${r.title} ${r.name}`.toLowerCase().includes(k)) : recent;
+  }, [recent, q]);
+  const total = (files ? recent.length : 0) + (shown?.length ?? 0);
 
   const templates = (
     <section className="home-sec">
@@ -224,6 +319,18 @@ export function Home() {
               <span>Pars d’une frame vide et compose avec les blocs.</span>
               <span className="action-go"><Icon name="ArrowRight" size={18} /></span>
             </button>
+            {files && (
+              <button className="action" onClick={() => void openDeckFile().then((ok) => !ok && refresh())}>
+                <span className="action-ic">
+                  <Icon name="FolderOpen" size={22} />
+                </span>
+                <b>Ouvrir un fichier</b>
+                <span>Une présentation .menelik enregistrée sur {platform.kind === 'android' ? 'la tablette' : 'ton ordinateur'}.</span>
+                <span className="action-go">
+                  <Icon name="ArrowRight" size={18} />
+                </span>
+              </button>
+            )}
             <button className="action" onClick={() => setImporting(true)}>
               <span className="action-ic">
                 <Icon name="Upload" size={22} />
@@ -263,24 +370,49 @@ export function Home() {
           />
         )}
 
-        {decks !== null && decks.length > 0 && (
+        {files && recent.length > 0 && (
           <section className="home-sec">
             <div className="sec-row">
-              <h2 className="sec-h">Mes présentations</h2>
-              <span className="muted small">{decks.length}</span>
+              <h2 className="sec-h">Fichiers récents</h2>
+              <span className="muted small">{files.where}</span>
               <div className="grow" />
-              {decks.length > 3 && (
+              {total > 3 && (
                 <label className="search">
                   <Icon name="Search" size={16} />
                   <input className="input" type="search" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher une présentation" />
                 </label>
               )}
             </div>
-            {shown && shown.length === 0 ? (
+            {shownRecent.length === 0 ? (
+              <p className="muted">Aucun fichier ne correspond.</p>
+            ) : (
+              <div className="grid deck-grid">
+                {shownRecent.map((r) => (
+                  <FileCard key={r.path} file={r} onChange={refresh} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {shown && (shown.length > 0 || (!!q && !(files && recent.length > 0))) && (
+          <section className="home-sec">
+            <div className="sec-row">
+              <h2 className="sec-h">{files ? 'Brouillons non enregistrés' : 'Mes présentations'}</h2>
+              <span className="muted small">{shown.length}</span>
+              <div className="grow" />
+              {!(files && recent.length > 0) && total > 3 && (
+                <label className="search">
+                  <Icon name="Search" size={16} />
+                  <input className="input" type="search" placeholder="Rechercher" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Rechercher une présentation" />
+                </label>
+              )}
+            </div>
+            {shown.length === 0 ? (
               <p className="muted">Aucune présentation ne correspond.</p>
             ) : (
               <div className="grid deck-grid">
-                {shown?.map((d) => (
+                {shown.map((d) => (
                   <DeckCard key={d.id} deck={d} onChange={refresh} />
                 ))}
               </div>
@@ -291,7 +423,7 @@ export function Home() {
         {templates}
 
         {decks === null && <p className="muted">Chargement…</p>}
-        {decks !== null && decks.length === 0 && (
+        {decks !== null && decks.length === 0 && recent.length === 0 && (
           <section className="empty">
             <Icon name="Map" size={28} />
             <b>Ta première toile t’attend</b>

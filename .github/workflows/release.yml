@@ -1,0 +1,107 @@
+# Installeurs de bureau (Windows, macOS, Linux) et APK Android.
+# Une étiquette vX.Y.Z (égale à la version de package.json) publie une version GitHub,
+# lue ensuite par les mises à jour automatiques. Lancement manuel : fichiers en artefacts seulement.
+name: Applications
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') && 'always' || 'never' }}
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Version cohérente avec l’étiquette
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: test "v$(node -p "require('./package.json').version")" = "${GITHUB_REF_NAME}"
+      - run: npm test
+      - run: npm run build
+      - run: npm run electron:build
+      - name: Installeurs
+        run: npx electron-builder --publish ${{ env.PUBLISH }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bureau-${{ matrix.os }}
+          retention-days: 14
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+            release/latest*.yml
+
+  android:
+    needs: desktop
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - run: npm run build
+      - run: npx cap sync android
+      - name: Clé de signature
+        if: env.HAS_KEY == 'true'
+        run: |
+          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+      - name: APK signé
+        if: env.HAS_KEY == 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: APK de test (sans clé de publication)
+        if: env.HAS_KEY != 'true'
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Nommer l’APK
+        run: |
+          V=$(node -p "require('./package.json').version")
+          mkdir -p out
+          if [ "$HAS_KEY" = "true" ]; then cp android/app/build/outputs/apk/release/app-release.apk "out/Menelik-Slides-$V-android.apk"
+          else cp android/app/build/outputs/apk/debug/app-debug.apk "out/Menelik-Slides-$V-android-test.apk"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          retention-days: 14
+          path: out/*.apk
+      - name: Joindre à la version
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_KEY == 'true'
+        run: gh release upload "$GITHUB_REF_NAME" out/*.apk --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

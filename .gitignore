@@ -4,3 +4,5 @@ dist
 .env*
 test-results
 tests/e2e/out
+dist-electron
+release
